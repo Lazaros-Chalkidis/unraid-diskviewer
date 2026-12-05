@@ -4,7 +4,6 @@
    License: GPLv3
    ========================================================================= */
 
-/* tokens */
 :root {
   --dv-c-text:          rgba(255,255,255,.87);
   --dv-c-text-mid:      rgba(255,255,255,.60);
@@ -14,7 +13,6 @@
   --dv-c-border:        rgba(255,255,255,.10);
   --dv-c-border-row:    rgba(255,255,255,.06);
   --dv-c-border-strong: rgba(255,255,255,.15);
-  --dv-c-border-subtle: rgba(255,255,255,.05);
 
   --dv-c-bg-hover:      rgba(255,255,255,.06);
   --dv-c-bg-subtle:     rgba(255,255,255,.035);
@@ -53,7 +51,6 @@
   --dv-c-border:        rgba(0,0,0,.10);
   --dv-c-border-row:    rgba(0,0,0,.08);
   --dv-c-border-strong: rgba(0,0,0,.18);
-  --dv-c-border-subtle: rgba(0,0,0,.06);
 
   --dv-c-bg-hover:      rgba(0,0,0,.04);
   --dv-c-bg-subtle:     rgba(0,0,0,.03);
@@ -65,7 +62,6 @@
   --dv-row-odd:        #f0f1f3;
   --dv-label-bg:       rgba(0,0,0,.04);
 
-  /* the brand orange drops to 2.4:1 on a light background, so text gets its own shade */
   --dv-accent-text:    #ad4d16;
   --dv-tog-off-track:  rgba(0,0,0,.12);
   --dv-tog-off-thumb:  rgba(0,0,0,.30);
@@ -75,8 +71,8 @@
   --dv-ctrl-hover:     #aab0b8;
 
   --dv-green:          #2e7d32;
-  --dv-blue:           #1976d2;
-  --dv-blue-hover:     #0d47a1;
+  --dv-blue:           #1565c0;
+  --dv-blue-hover:     #0b3c78;
 }
 
 .dv-theme-azure {
@@ -85,8 +81,6 @@
   --dv-sec-hd-hover:   #dae5f0;
   --dv-row-even:       #f9fbfd;
   --dv-row-odd:        #f0f4f8;
-  --dv-blue:           #1565c0;
-  --dv-blue-hover:     #0b3c78;
 }
 
 .dv-theme-gray {
@@ -98,7 +92,6 @@
   --dv-c-border:        rgba(255,255,255,.13);
   --dv-c-border-row:    rgba(255,255,255,.08);
   --dv-c-border-strong: rgba(255,255,255,.18);
-  --dv-c-border-subtle: rgba(255,255,255,.06);
 
   --dv-c-bg-hover:      rgba(255,255,255,.06);
   --dv-c-bg-subtle:     rgba(255,255,255,.04);
@@ -145,7 +138,6 @@
   display: block;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
-/* responsive */
 @media (max-width: 768px) {
   .diskviewer-settings {
     width: 95%;
@@ -162,7 +154,6 @@
   padding: 0;
 }
 
-/* collapsible sections */
 .dv-sec {
   border-bottom: 1px solid var(--dv-c-border);
 }
@@ -232,6 +223,10 @@
 
 .dv-r:last-child { border-bottom: none; }
 
+.dv-r[hidden] { display: none; }
+
+.dv-r:has(+ .dv-r[hidden] + .dv-r[hidden]:last-child) { border-bottom: none; }
+
 .dv-r:nth-child(odd)  { background: var(--dv-row-odd); }
 
 .dv-r:nth-child(even) { background: var(--dv-row-even); }
@@ -267,7 +262,6 @@
   line-height: 1.3;
 }
 
-/* a boxed note, the vertical padding fits inside the row so nothing gets taller */
 .dv-r-desc--warn {
   display: inline-flex;
   align-items: center;
@@ -424,7 +418,6 @@
   color: var(--dv-c-text) !important;
 }
 
-/* apply / reset / done bar */
 .dv-actions-bar {
   display: flex;
   gap: 6px;
@@ -511,7 +504,6 @@
   border-color: var(--dv-c-text-faint) !important;
 }
 
-/* footer (support link + version) */
 .dv-footer-row {
   display: flex;
   flex-direction: column;
@@ -770,7 +762,6 @@
   color: rgba(0,0,0,.85);
 }
 .dv-light .dv-credits-link .fa { color: rgba(0,0,0,.55); }
-/* the base hover forces white, which vanishes on a light background */
 .dv-light .dv-credits-link:hover,
 .dv-light .dv-credits-link:focus { color: rgba(0,0,0,.85) !important; }
 .dv-light .dv-credits-footer {
@@ -943,7 +934,6 @@
   pointer-events: auto;
   border-style: solid;
 }
-/* same boxed note as the row hints, centred because it explains the whole block below it */
 .dv-dimmed-note {
   display: flex;
   justify-content: center;
@@ -952,7 +942,6 @@
 .dv-dimmed-note .dv-r-desc--warn { align-items: flex-start; }
 .dv-dimmed-note .fa { margin-top: 1px; }
 
-/* firefox needs textfield, appearance:none from the base rule is not enough */
 .diskviewer-settings .dv-input--num {
   -moz-appearance: textfield !important;
   appearance: textfield !important;
@@ -963,8 +952,6 @@
   margin: 0;
 }
 
-
-/* device visibility list */
 .dv-vis-bar {
   display: flex;
   align-items: center;

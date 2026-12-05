@@ -1,6 +1,73 @@
 
 # Disk Viewer
 
+## Version 2026.12.05
+
+### Fixed
+- The Dashboard tile did not adapt to the space it had. It kept a width of about 607 px: on a phone it ran off the screen, on tablets and narrow windows it took space from the tiles next to it, and with the Neoraid theme its right-hand columns were cut off. It now takes the width Unraid gives it and shows the columns that fit. Speed goes first, then FS, then Temp, and last Free and Health. Where the tile already had enough room it looks the same as before.
+- After a reboot the Tool page could show a disk with the stored SMART readings of another disk. The readings were kept by drive letter (sdb, sdc...), and letters can change between boots. A sleeping disk kept the wrong values until it woke up. The readings now follow the disk itself.
+- On touch screens the icon of the spin button was drawn squeezed. It keeps its shape now.
+- Errors of btrfs and ZFS pools could be missed: on the devices of a pool after the first one, on ZFS pools with a single disk, on encrypted pools and on the internal boot pool. Counts written as 3.33K were dropped too. They all show now.
+- Unassigned devices: two disks of the same model without a label counted as one, so the spin button always reached the first and their speeds shared a row. Each one has its own name now. The spin button sends the name Unraid uses for the device, and the state, temperature and error count come from Unraid instead of the mount state.
+- The Speed column showed wrong figures when two pages asked at the same time, for example the Dashboard and the Tool page, and could jump to half or double the real speed with a single page open.
+- The Tool page followed the widget's settings for the spin button and for Device visibility instead of its own.
+- On the Tool page the status badges and the device count under the title were not updated by the automatic refresh.
+- A Dashboard tile closed with its X kept asking the server for data every 2 seconds. It stops now and starts again when the tile is restored.
+- The header button left an empty gap in the header for 2 seconds on every page, also with the indicator switched off.
+- With the Tool tab in charge of the header indicator, the indicator was still built with the widget's choice of sections and hidden devices.
+- Every boot rewrote the settings file on the flash drive although nothing had changed. It is left alone now.
+- After an update the package of the previous version stayed on the flash drive. It is removed now.
+- Installing the plugin could hand four system folders (/usr, /usr/local, /usr/local/emhttp, /usr/local/emhttp/plugins) to a user that does not exist on the server. They belong to root again.
+- On servers without user shares every array start left a waiting task behind, and the header indicator and the SMART readings were not prepared at start.
+- Settings: the custom warning and critical percentages for used space went back to 70 and 90 after an Apply made in another mode. They are kept now.
+- Settings: Apply did nothing, and said nothing, when a number in a closed section or in the other tab was out of range. The page now opens the section and points at the field, and a value in the other tab no longer holds an Apply back.
+- Settings: a warning percentage above the critical one was saved as typed, while the pages used a different pair. The page now asks for a critical value above the warning.
+- Settings: reloading the page after Apply sent the form again.
+- Settings: in the white and azure themes the title of the notice after Reset to Defaults was white on white.
+- Settings: after an update the page could keep its old look until the browser cache was cleared.
+- Settings: in the white theme the links at the bottom of the page were pale against the background. They are darker now.
+- Settings: the hint of Space severity highlighting on the Widget tab named Unraid's Display Settings. The limits are in Disk Settings.
+- A device label with characters that are not valid text left the tile and the Tool page empty. Such characters now show as a replacement mark.
+- Labels of unassigned devices with non-Latin letters, quotes or a dollar sign were shown as codes like \xce\x94. They read as written now.
+- The ARRAY total in the Size column was cut off ("43.99..."). Sizes are rounded to fit the column and the exact figure is in a tooltip.
+- With the large font the Free column lost its unit.
+- Summary rows showed a dash for the speed for a few seconds after traffic stopped. They show idle or sleep right away.
+- When the server stopped answering, the tile and the Tool page kept the old figures with no sign of it. They now write "No response since" and the time next to the device count, until data comes in again.
+- Tool page: a spin up or spin down that failed was not reported.
+- Tool page: in the azure and gray themes the table needed a sideways scroll on a 1920 px wide screen.
+- Tool page: "Last scrub" of a ZFS pool could show the date of a resilver. A scrub that is running shows its start date.
+- Tool page: with a date format that writes the month in full, "Last scrub" was cut off. The month is shortened, and the date is also in a tooltip.
+- Tool page: the rows of unassigned devices were not striped like the ones on the tile.
+- The gear of the boot device opened the generic device page. It opens the boot device page of Unraid now.
+- The header indicator tooltip wrote FAILED for a disk that is not installed. It writes NOT INSTALLED or MISSING, and DISABLED for a disabled disk.
+- Encrypted pools had no RAID label, no Last scrub, Next scrub or Frag, and their FS badge read "luks:btrfs".
+- With five or more pages open at once the Activity bars stopped following the disks.
+- Devices on eMMC or SD storage had no Activity bar.
+- The verdict "Check cable" stayed for good once the CRC count passed 100, also after the cable was replaced. It goes away when you acknowledge the SMART warning of the disk in Unraid.
+- Tool page: an internal boot pool showed no Last scrub, and on ZFS no Frag. With some pool names it showed no Next scrub either.
+- Tool page: "Next scrub" counted in blocks of 24 hours, so a scrub due later the same day read "tomorrow" and others could be a day off. It follows the calendar now, with "today" for the same day.
+- The scroll hint of the Dashboard tile stayed dark on the white and azure themes. It follows the theme now.
+- Amber and red figures were hard to read in places, mostly in the white and azure themes and for the used percentage on the Tool page. Their text is now darker in the light themes and, where it was needed, slightly lighter in the dark ones. The bars and the row colours are as they were.
+- The Dashboard tile could show an empty list below its header: while the server was slow with its first answer after the page loaded, and after you expanded a collapsed tile or put a closed tile back, until the next refresh. The rows are now there as soon as the tile is on screen. After a window resize the list also ends on a full row right away.
+- The USB flash drive of the boot device was asked for SMART data once a minute while the Tool page was open, and every 15 minutes in the background. It has none, so it is no longer asked. Any other drive that is awake and gives no SMART data is asked again after 15 minutes instead of one.
+
+### New Features
+- Space severity highlighting has a new choice, Custom free space (GB). The data disks of the array turn amber and red by the free space they have left, whatever their size: under 150 GB and under 75 GB, or the two limits you set. The Free value takes the colour too, and the status bar and the header icon list such a disk as "64 GB free". Pools, unassigned devices and the boot device keep Unraid's percentages. The Widget and the Tool tab each have their own setting. The choice "Custom thresholds" now reads "Custom thresholds (%)".
+
+### Improvements
+- Much lighter on the server. The 2-second speed refresh no longer runs any disk tool. Pool status is read at most every 30 seconds, and pages stop refreshing while their browser tab is hidden.
+- The Health thumb now shows the SMART state the way Unraid's own Dashboard does: the health check of the drive, the attributes Unraid monitors, and what you acknowledged in Unraid. A disk that Unraid marks as disabled or emulated stays flagged.
+- "Inherit" limits for temperature and used space behave exactly like Unraid's: 0 switches a limit off, the limits of a single disk apply one by one, a temperature equal to the limit does not warn, and NVMe drives use the limits of their controller.
+- Hover a temperature, on the widget or the Tool page, to see the warning and critical limits that apply to that disk and where each one comes from: set on the disk, reported by the drive's controller, or Unraid's defaults.
+- The header indicator belongs to the Widget tab unless the Disk Viewer tile is closed on the Dashboard. Then the Tool tab takes over. It no longer changes hands by itself after 48 hours without a Dashboard visit.
+- NVMe power draw is shown on the Tool page only. The widget never showed it and no longer asks the drives for it.
+- SMART on the Tool page uses the controller type set in Unraid, per disk or as the default in Disk Settings, for drives behind RAID controllers and USB bridges that need one.
+- With the Neoraid theme the tile header lines up with the other Dashboard tiles, and the Settings page takes its light or dark colours from the page it is shown in.
+- Apply writes the settings file to the flash drive only when a setting changed.
+- The security check of the spin button is stricter.
+- The schedule file of the plugin on the flash drive is replaced in one step, so it cannot be left half written.
+- The settings page has a Guide link at the bottom, between Support and Credits. It opens the plugin's guide on GitHub.
+
 ## Version 2026.10.17
 
 ### Fixed
@@ -118,7 +185,7 @@
 - The settings gear has been removed from the summary rows (Array, Cache, Pool and Boot). Those rows are totals, not a single disk, so the gear only opened a blank settings page. The gear stays on the real disk rows.
 
 ### New Features
-- NVMe drives now show their power draw in watts next to the temperature, on both the widget and the Tool page, the same as Unraid's own display. It follows Unraid's "Enable NVME power monitoring" setting under Settings, Disk Settings, and drives that report no draw stay blank.
+- NVMe drives now show their power draw in watts next to the temperature on the Tool page, the same as Unraid's own display. It follows Unraid's "Enable NVME power monitoring" setting under Settings, Disk Settings, and drives that report no draw stay blank.
 - The Boot Device section now also covers a dedicated internal boot pool, whether a single drive or a RAID pool, not just the USB flash drive. The Boot device Display setting still controls whether it appears, separately for the widget and the Tool page.
 
 ### Improvements

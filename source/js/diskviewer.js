@@ -5,21 +5,17 @@
    ========================================================================= */
 
 (function(){
+    'use strict';
+
+    function $(id){ return document.getElementById(id); }
 
     var cfg = window.diskviewerConfig || {};
     var dragStepRows    = +cfg.dragStepRows || 1;
     var refreshEnabled  = cfg.refreshEnabled !== false;
     var refreshInterval = +cfg.refreshInterval || 20000;
-    var warningPct      = +cfg.warningPct  || 95;
-    var criticalPct     = +cfg.criticalPct || 98;
-    var tempWarning     = +cfg.tempWarning  || 45;
-    var tempCritical    = +cfg.tempCritical || 55;
 
     var tempUnit        = (cfg.tempUnit === 'F') ? 'F' : 'C';
 
-    var spaceSeverityEnabled = (cfg.spaceSeverityEnabled !== false);
-
-    // raw temps stay in celsius (disks.ini convention), we only convert at render time
     function fmtTemp(celsius){
         if (tempUnit === 'F') {
             return Math.round(9/5 * celsius + 32) + '°F';
@@ -27,11 +23,10 @@
         return celsius + '°C';
     }
 
-    var defaultExpandLevel = +cfg.defaultExpandRows || 0;
+    var defaultExpandLevel = Math.max(0, Math.min(3, +cfg.defaultExpandRows || 0));
     var enableSpinButton  = !!cfg.enableSpinButton;
     var poolHighlightUsed = !!cfg.poolHighlightUsed;
     var showFsBadge       = cfg.showFsBadge !== false;
-    var showPower         = !!cfg.showPower;
     var showDecimalPct    = !!cfg.showDecimalPct;
     var showUsedColumn    = !!cfg.showUsedColumn;
     var showIdTooltip     = cfg.showIdTooltip !== false;
@@ -55,7 +50,6 @@
         try {
             var v = window.localStorage.getItem(STORAGE_KEY);
             if (v === null || v === '') {
-                // pick up a height saved by older versions in sessionStorage, so it survives the upgrade
                 try {
                     var old = sessionStorage.getItem(STORAGE_KEY);
                     if (old !== null && old !== '') { window.localStorage.setItem(STORAGE_KEY, old); v = old; }
@@ -65,7 +59,7 @@
             var n = parseInt(v, 10);
             if (isNaN(n)) return 0;
 
-            return Math.max(-100, Math.min(100, n));  // allow negative: a value below baseline means the user dragged the widget collapsed
+            return Math.max(-100, Math.min(100, n));
         } catch(e){ return 0; }
     }
 
@@ -73,7 +67,6 @@
         try { window.localStorage.setItem(STORAGE_KEY, String(n)); } catch(e){}
     }
 
-    // decimal units (1000) to match unraid's main page and the size printed on the drive
     function formatBytes(bytes, precision, alwaysTwo){
         if (!bytes || bytes <= 0) return '0 B';
         if (precision === undefined) precision = 1;
@@ -94,6 +87,21 @@
             str = String(Math.round(val));
         }
         return str + ' ' + units[i];
+    }
+
+    function formatSize(bytes){
+        if (!bytes || bytes <= 0) return '0 B';
+        var units = ['B','KB','MB','GB','TB','PB'];
+        var i = Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1);
+        var val = bytes / Math.pow(1000, i);
+        var str = String(+val.toFixed(i >= 4 ? Math.max(0, 2 - String(Math.floor(val)).length) : 0));
+        if (str === '1000' && i < units.length - 1) { str = '1'; i++; }
+        return str + ' ' + units[i];
+    }
+
+    function sizeCell(bytes){
+        var shown = formatSize(bytes), exact = formatBytes(bytes);
+        return exact === shown ? escapeHtml(shown) : '<span title="' + escapeHtml(exact) + '">' + escapeHtml(shown) + '</span>';
     }
 
     function diskIdent(row){
@@ -122,7 +130,6 @@
     var ARROW_UP   = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 14l5-5 5 5z"/></svg>';
     var ARROW_DOWN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
 
-    // the glyph filled a fraction of 24x24, so it rendered tiny at 12px
     var SPD_UP   = '<svg width="12" height="12" viewBox="0 0 14 9" fill="currentColor" aria-hidden="true"><path d="M2 7l5-5 5 5z"/></svg>';
     var SPD_DOWN = '<svg width="12" height="12" viewBox="0 0 14 9" fill="currentColor" aria-hidden="true"><path d="M2 2l5 5 5-5z"/></svg>';
 
@@ -130,10 +137,8 @@
 
     var THERMO_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3-9a1 1 0 0 1 1 1v3h-2V5a1 1 0 0 1 1-1z"/></svg>';
 
-    // the gauge covers less of its viewBox than the other three, so it looked smaller
     var GAUGE_SVG = '<svg width="13" height="13" viewBox="3.5 2 17 17" fill="currentColor" aria-hidden="true"><path d="M12 4a8 8 0 0 0-8 8 8 8 0 0 0 1.6 4.8l1.6-1.2A6 6 0 0 1 6 12a6 6 0 0 1 12 0 6 6 0 0 1-1.2 3.6l1.6 1.2A8 8 0 0 0 20 12a8 8 0 0 0-8-8zm0 3.5-3 6.5a3.3 3.3 0 0 0 6 0l-3-6.5z"/></svg>';
 
-    // built from model.disk_issues so the strip and the navbar badge cannot disagree
     var THUMB_DOWN_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23 3h-4v12h4V3zM1 14c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.58-6.59c.37-.36.59-.86.59-1.41V5c0-1.1-.9-2-2-2H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2z"/></svg>';
 
     var STATUS_AXES = [
@@ -174,7 +179,6 @@
                 continue;
             }
 
-            // temp is the only axis that can pulse, same rule as the navbar badge
             var blink = (ax.key === 'temp' && model && model.temp_blink) ? ' dv-status-item--blink' : '';
             var tip   = '<span class="dv-toast-title">' + escapeHtml(ax.title) + '</span>';
             for (var c = 0; c < d.crit.length; c++) tip += '<span class="dv-toast-item dv-toast-item--crit">' + escapeHtml(d.crit[c]) + '</span>';
@@ -204,17 +208,8 @@
                 var sev = t.severity || 'ok';
                 if ((rank[sev] || 0) > (rank[worstPct] || 0)) worstPct = sev;
 
-                var raw = t.temp;
-                if (raw && raw !== '*' && raw !== '-') {
-                    var n = parseInt(raw, 10);
-                    if (!isNaN(n)) {
-                        var tWarn = +t.temp_warning  || tempWarning;
-                        var tCrit = +t.temp_critical || tempCritical;
-                        var tsev = n >= tCrit ? 'critical' :
-                                   n >= tWarn ? 'warning'  : 'ok';
-                        if ((rank[tsev] || 0) > (rank[worstTemp] || 0)) worstTemp = tsev;
-                    }
-                }
+                var tsev = t.temp_sev || 'ok';
+                if ((rank[tsev] || 0) > (rank[worstTemp] || 0)) worstTemp = tsev;
 
                 var smart = t.smart || 'unknown';
                 var hsev = smart === 'critical' ? 'critical' :
@@ -273,7 +268,6 @@
         '</div>';
     }
 
-    // a disk working in bursts reads zero between samples and the cell would flip to idle and back
     var SPEED_HOLD_MS = 6000;
     var speedHold = {};
 
@@ -283,7 +277,6 @@
         var live = !!o.spun && (+o.speed || 0) > 0;
         if (live) { speedHold[name] = { until: now + SPEED_HOLD_MS, o: o }; return o; }
         var h = speedHold[name];
-        // spun down is a real change, only a quiet sample waits
         if (h && o.spun && now < h.until) return h.o;
         if (h) delete speedHold[name];
         return o;
@@ -302,7 +295,6 @@
             return '<span class="dv-col-speed ' + dirCls + '">' + arrow
                  + '<span class="dv-col-speed-num">' + formatBytes(speed) + '/s</span></span>';
         }
-        // idle when awake, sleep when spun down
         return '<span class="dv-col-speed-na">' + (spun ? 'idle' : 'sleep') + '</span>';
     }
 
@@ -310,7 +302,8 @@
         var spun  = !!o.spun;
         var speed = +o.speed || 0;
         if (!(spun && speed > 0)) {
-            if (!cell.querySelector('.dv-col-speed-na')) cell.innerHTML = '<span class="dv-col-speed-na">-</span>';
+            var idle = buildSpeedHtml(o);
+            if (cell.innerHTML !== idle) cell.innerHTML = idle;
             return;
         }
         var wantCls = (String(o.speedDir || '') === 'r') ? 'dv-col-speed--r' : 'dv-col-speed--w';
@@ -325,7 +318,6 @@
         }
     }
 
-    // same shape as the USED cell so the row height holds
     function actFillCls(pct, rotational){
         var rot = String(rotational) === '1';
         return !rot ? 'dv-bar-fill--blue'
@@ -344,7 +336,6 @@
         var spun = !!o.spun;
         if (!spun) return '<span class="dv-col-speed-na">sleep</span>';
         var speed = +o.speed || 0;
-        // idle: plain label, no bar
         if (!(speed > 0)) return '<span class="dv-col-speed-na">idle</span>';
         var hasPct = (o.activity != null);
         var pct    = hasPct ? Math.max(0, Math.min(100, +o.activity)) : 0;
@@ -362,7 +353,6 @@
         var spun  = !!o.spun;
         var speed = +o.speed || 0;
         var wrap  = cell.querySelector('.dv-col-act');
-        // sleep/idle or shape change: rebuild
         if (!spun || !(speed > 0) || !wrap) {
             var html = buildActHtml(o);
             if (cell.innerHTML !== html) cell.innerHTML = html;
@@ -454,11 +444,11 @@
         var isPoolMember = !!row.is_pool_member;
         var collapseCapacity = isParity || isPoolMember || !!row.no_capacity || notInstalled;
         if (collapseCapacity) {
-            sizeText = escapeHtml(formatBytes(size));
+            sizeText = sizeCell(size);
             freeText = '';
             usedText = '';
         } else if (size > 0) {
-            sizeText = escapeHtml(formatBytes(size));
+            sizeText = sizeCell(size);
             freeText = escapeHtml(formatBytes(free, 1, true));
             usedText = escapeHtml(formatBytes(size - free, 1, true));
         } else {
@@ -477,6 +467,8 @@
         var usedPctCls = 'dv-col-used-pct' +
                          (severity === 'critical' ? ' dv-col-used-pct--crit' :
                           severity === 'warning'  ? ' dv-col-used-pct--warn' : '');
+
+        var freeCls = 'dv-col-free' + (row.by_free ? severityModifier('dv-col-free', severity) : '');
 
         var fillCls = severity === 'critical' ? 'dv-bar-fill dv-bar-fill--crit' :
                       severity === 'warning'  ? 'dv-bar-fill dv-bar-fill--warn' : 'dv-bar-fill dv-bar-fill--ok';
@@ -518,17 +510,16 @@
 
         var tempText = isSummary ? '' : (spun ? 'n/a' : 'sleep');
         var tempCls  = 'dv-col-temp dv-temp-na';
+        var tempTip  = '';
         if (temp && temp !== '*' && temp !== '-') {
             var n = parseInt(temp, 10);
             if (!isNaN(n)) {
-
-                var rowWarn = +row.temp_warning  || tempWarning;
-                var rowCrit = +row.temp_critical || tempCritical;
                 tempText = fmtTemp(n);
                 tempCls = 'dv-col-temp ' + (
-                    n >= rowCrit ? 'dv-temp-crit' :
-                    n >= rowWarn ? 'dv-temp-warn' : 'dv-temp-ok'
+                    row.temp_sev === 'critical' ? 'dv-temp-crit' :
+                    row.temp_sev === 'warning'  ? 'dv-temp-warn' : 'dv-temp-ok'
                 );
+                if (row.temp_tip) tempTip = ' title="' + escapeHtml(row.temp_tip) + '"';
             }
         }
 
@@ -548,20 +539,17 @@
             thumbHtml    = '';
         }
 
-        // gear links to a real device page; summaries are synthetic, so no gear there (matches unraid main)
         var gearEl = isSummary
             ? '<span class="dv-col-gear"></span>'
-            : '<a class="dv-col-gear" href="/Main/Device?name=' + devName + '" title="Disk settings" aria-label="Open disk settings">' + GEAR_SVG + '</a>';
+            : '<a class="dv-col-gear" href="/Main/' + (row.page === 'Boot' || row.page === 'Flash' ? row.page : 'Device') + '?name=' + devName + '" title="Disk settings" aria-label="Open disk settings">' + GEAR_SVG + '</a>';
 
         var nameTip  = diskIdent(row);
         var nameHtml = '<span class="dv-name' + (notInstalled ? ' dv-name--missing' : '') + '"'
                      + (nameTip ? ' data-dv-ident="' + escapeHtml(nameTip) + '"' : '')
                      + '>' + nameEsc + '</span>';
-        // the name column is too narrow for both at dashboard widths, so the label takes the empty size/free run
         var sizeHtml = notInstalled
             ? '<span class="dv-col-size dv-col-size--missing"><span class="dv-missing-label">NOT INSTALLED or MISSING</span></span>'
             : '<span class="dv-col-size">' + sizeText + '</span>';
-        // a single boot device has no summary row of its own, but BOOT still names a filesystem like ARRAY does
         var wantsFs = showFsBadge && (isSummary || isBootRow || secId === 'pools');
         var fsHtml  = (wantsFs && row.fs)
             ? '<span class="dv-fs-pill">' + escapeHtml(row.fs) + '</span>'
@@ -569,22 +557,15 @@
 
         var toastHtml = '<div class="dv-row-toast" role="tooltip" aria-hidden="true"></div>';
 
-        // nvme power to the left of temp, like unraid (only when the native toggle is on and a draw is reported)
-        var pwrHtml = '';
-        if (showPower && !notInstalled) {
-            var pw = +row.power || 0;
-            if (pw > 0) pwrHtml = '<span class="dv-col-pwr">' + (pw < 10 ? pw.toFixed(2) : pw.toFixed(1)) + ' W / </span>';
-        }
-
         return '<div class="' + cls + '" data-name="' + escapeHtml(row.name || '') + '" data-severity="' + severity + '"' + (isSummary ? ' data-is-summary="1"' : '') + (notInstalled ? ' data-dv-missing="1"' : '') + '>' +
             '<span class="dv-col-bolt">' + boltEl + '</span>' +
             '<div class="dv-col-name">' + nameHtml + '</div>' +
             '<span class="dv-col-fs">' + fsHtml + '</span>' +
             sizeHtml +
-            '<span class="dv-col-free">' + freeText + '</span>' +
+            '<span class="' + freeCls + '">' + freeText + '</span>' +
             usedCellHtml +
             '<span class="dv-col-speed-wrap">' + speedHtml + '</span>' +
-            '<span class="' + tempCls + '">' + pwrHtml + escapeHtml(tempText) + '</span>' +
+            '<span class="' + tempCls + '"' + tempTip + '>' + escapeHtml(tempText) + '</span>' +
             '<span class="dv-col-thumb">' + thumbHtml + '</span>' +
             gearEl +
             toastHtml +
@@ -631,7 +612,7 @@
 
         html += '</div>';
         html += '<div class="dv-rows">';
-        for (var i = 0; i < rows.length; i++) {
+        for (i = 0; i < rows.length; i++) {
             var isMember = hasSummary && !rows[i].is_summary;
             html += renderRow(rows[i], isMember, secId);
         }
@@ -642,13 +623,6 @@
 
     function render(model){
         lastModel = model;
-
-        try {
-            window.localStorage.setItem(
-                'diskviewer.lastModel.v1',
-                JSON.stringify({ savedAt: Date.now(), model: model })
-            );
-        } catch(e) {}
 
         var container = $('dv-sections');
         if (!container) return;
@@ -686,18 +660,6 @@
         container.classList.toggle('dv-pool-highlight', poolHighlightUsed);
         container.classList.toggle('dv-show-act', showActivity);
         container.classList.toggle('dv-hide-fscol', !showFsBadge);
-
-        var hasPower = false;
-        if (showPower) {
-            var secs = model.sections || [];
-            for (var si = 0; si < secs.length && !hasPower; si++) {
-                var tl = secs[si].tiles || [];
-                for (var ti = 0; ti < tl.length; ti++) {
-                    if ((+tl[ti].power || 0) > 0) { hasPower = true; break; }
-                }
-            }
-        }
-        container.classList.toggle('dv-show-power', hasPower);
 
         container.classList.remove('dv-font-small', 'dv-font-default', 'dv-font-large');
         container.classList.add('dv-font-' + fontSize);
@@ -777,43 +739,76 @@
         var rows = container.querySelectorAll('.dv-row');
         if (rows.length === 0) return n;
         var defaultVisibleRows = computeBaselineRowCount(defaultExpandLevel);
-        // clamp the drag amount to what the section actually has, both directions
         var maxExtra = Math.max(0, rows.length - defaultVisibleRows);
         var minExtra = -(Math.max(0, defaultVisibleRows - 1));
         return Math.max(minExtra, Math.min(maxExtra, n));
     }
 
+    var stateBusy = false, speedBusy = false, missedRefresh = false;
+    var stateFailed = false, speedFails = 0, lastGood = Date.now();
+
+    function showStale(){
+        var el = $('dv-badge-stale');
+        if (!el) return;
+        var stale = stateFailed || speedFails >= 3;
+        el.hidden = !stale;
+        if (stale) el.textContent = '- No response since ' + new Date(lastGood).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function tileHidden(){
+        var tile = $('db-diskviewer');
+        return document.hidden || !tile || tile.getClientRects().length === 0;
+    }
+
     function fetchState(done){
+        if (stateBusy) {
+            if (typeof done === 'function') done();
+            return;
+        }
+        stateBusy = true;
         var x = new XMLHttpRequest();
         x.open('GET', API_URL + '?action=state&t=' + Date.now());
         x.timeout = 8000;
+        var ok = false;
         x.onload = function(){
-            if (x.status === 200) {
-                try {
-                    var model = JSON.parse(x.responseText);
-                    if (model && model.csrf) _csrf = model.csrf;
-                    render(model);
-                } catch(e){}
-            }
-            if (typeof done === 'function') done();
+            if (x.status !== 200) return;
+            try {
+                var model = JSON.parse(x.responseText);
+                if (!model || !Array.isArray(model.sections)) return;
+                render(model);
+                ok = true;
+                lastGood = Date.now();
+            } catch(e){}
         };
-        x.onerror = x.ontimeout = function(){
+        x.onloadend = function(){
+            stateBusy = false;
+            stateFailed = !ok;
+            showStale();
             if (typeof done === 'function') done();
         };
         x.send();
     }
 
-    // speed column polls on its own faster cadence so throughput stays live between full refreshes
     function fetchSpeeds(){
+        if (speedBusy) return;
+        speedBusy = true;
         var x = new XMLHttpRequest();
         x.open('GET', API_URL + '?action=speeds' + (showActivity ? '&act=1' : '') + '&t=' + Date.now());
         x.timeout = 5000;
+        var ok = false;
         x.onload = function(){
             if (x.status !== 200) return;
             try {
                 var arr = JSON.parse(x.responseText);
-                if (Array.isArray(arr)) updateSpeeds(arr);
+                if (!Array.isArray(arr)) return;
+                updateSpeeds(arr);
+                ok = true;
             } catch(e){}
+        };
+        x.onloadend = function(){
+            speedBusy = false;
+            speedFails = ok ? 0 : speedFails + 1;
+            showStale();
         };
         x.send();
     }
@@ -835,7 +830,7 @@
 
             if (row.getAttribute('data-dv-missing') === '1') continue;
             var name = row.getAttribute('data-name') || '';
-            var d = byName[name];
+            d = byName[name];
             if (!d) continue;
             var cell = row.querySelector('.dv-col-speed-wrap');
             if (!cell) continue;
@@ -886,7 +881,7 @@
 
         if (lastModel && Array.isArray(lastModel.sections)) {
             for (var s = 0; s < lastModel.sections.length; s++) {
-                var sec = lastModel.sections[s];
+                sec = lastModel.sections[s];
                 if (!sec || !Array.isArray(sec.tiles)) continue;
                 for (var k = 0; k < sec.tiles.length; k++) {
                     var row2 = sec.tiles[k];
@@ -907,8 +902,18 @@
     function startPolling(){
         stopPolling();
         if (!refreshEnabled) return;
-        pollTimer  = setInterval(fetchState,  refreshInterval);
-        speedTimer = setInterval(fetchSpeeds, SPEED_REFRESH_INTERVAL);
+        pollTimer  = setInterval(function(){
+            if (tileHidden()) missedRefresh = true;
+            else fetchState();
+        }, refreshInterval);
+        speedTimer = setInterval(function(){
+            if (tileHidden()) return;
+            if (missedRefresh) {
+                missedRefresh = false;
+                fetchState();
+            }
+            fetchSpeeds();
+        }, SPEED_REFRESH_INTERVAL);
     }
 
     function stopPolling(){
@@ -916,32 +921,20 @@
         if (speedTimer) { clearInterval(speedTimer); speedTimer = null; }
     }
 
-    var _csrf = cfg.csrfToken || window.csrf_token || '';
-    function getCsrfToken(){
-        return _csrf || cfg.csrfToken || window.csrf_token || '';
-    }
-
-    // spin sender. server validates against var.ini's token, so send that; on rejection, retry once with the exact token the server hands back
-    function spinRequest(name, dir, done, forceToken){
-        var token = (forceToken != null) ? forceToken : getCsrfToken();
+    function spinRequest(name, dir, done){
+        var token = encodeURIComponent(cfg.csrfToken || window.csrf_token || '');
         var body = 'name=' + encodeURIComponent(name) +
                    '&direction=' + encodeURIComponent(dir) +
-                   '&csrf_token=' + encodeURIComponent(token) +
-                   '&dv_csrf=' + encodeURIComponent(token);
+                   '&csrf_token=' + token +
+                   '&dv_csrf=' + token;
         var x = new XMLHttpRequest();
         x.open('POST', API_URL + '?action=spin');
         x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
-        x.setRequestHeader('X-CSRF-TOKEN', token);  // unraid's gate strips the body copy after validating it
         x.timeout = 10000;
         x.onload = function(){
-            var ok = false, err = '', fresh = '';
-            try { var r = JSON.parse(x.responseText); ok = !!r.ok; err = r.error || ''; fresh = r.csrf || ''; }
+            var ok = false, err = '';
+            try { var r = JSON.parse(x.responseText); ok = !!r.ok; err = r.error || ''; }
             catch(e){ err = 'invalid response'; }
-            if (!ok && forceToken == null && err.indexOf('csrf') !== -1 && fresh) {
-                _csrf = fresh;
-                spinRequest(name, dir, done, fresh);
-                return;
-            }
             done(ok, err);
         };
         x.onerror = x.ontimeout = function(){ done(false, 'request failed'); };
@@ -1169,7 +1162,6 @@
                     return;
                 }
                 var name = targets[idx++];
-                // one disk at a time, throttled, so emcmd isn't hammered
                 spinRequest(name, dir, function(){ setTimeout(next, throttleMs); });
             }
             next();
@@ -1276,6 +1268,7 @@
 
         function show(x, y){
             ensureHint();
+            hint.classList.toggle('dv-scroll-hint--light', !!sections.closest('.dv-light'));
 
             hint.style.left = (x + 14) + 'px';
             hint.style.top  = (y + 4)  + 'px';
@@ -1319,64 +1312,8 @@
         sections.addEventListener('wheel',  hide, { passive: true });
     }
 
-    function paintFromCache(){
-
-        try {
-            if (cfg && cfg.initialModel && cfg.initialModel.sections) {
-                render(cfg.initialModel);
-                return true;
-            }
-        } catch(e) {}
-
-        try {
-            var raw = window.localStorage.getItem('diskviewer.lastModel.v1');
-            if (!raw) return false;
-            var wrapped = JSON.parse(raw);
-            if (!wrapped || !wrapped.model) return false;
-
-            if (typeof wrapped.savedAt === 'number'
-                && (Date.now() - wrapped.savedAt) > 3600000) {
-                return false;
-            }
-            render(wrapped.model);
-            return true;
-        } catch(e) {
-            return false;
-        }
-    }
-
-    // safety net: server-side theme can be wrong if unraid's theme value is unreadable,
-    // so confirm light/dark from the actual rendered background and fix the class if needed
-    function correctTheme(){
-        try {
-            var root = document.querySelector('.dv-widget-wrap') || document.getElementById('db-diskviewer');
-            if (!root) return;
-            var el = root.parentElement, rgb = null;
-            while (el) {
-                var m = (getComputedStyle(el).backgroundColor || '').match(/rgba?\(([^)]+)\)/);
-                if (m) {
-                    var p = m[1].split(',');
-                    if ((p.length > 3 ? parseFloat(p[3]) : 1) > 0.1) {
-                        rgb = [parseFloat(p[0]), parseFloat(p[1]), parseFloat(p[2])];
-                        break;
-                    }
-                }
-                el = el.parentElement;
-            }
-            if (!rgb) {
-                var bm = (getComputedStyle(document.body).backgroundColor || '').match(/rgba?\(([^)]+)\)/);
-                if (bm) { var bp = bm[1].split(','); rgb = [parseFloat(bp[0]), parseFloat(bp[1]), parseFloat(bp[2])]; }
-            }
-            if (!rgb) return;
-            var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-            var hasLight = root.classList.contains('dv-light');
-            if (lum > 0.55 && !hasLight) root.classList.add('dv-light');
-            else if (lum < 0.45 && hasLight) root.classList.remove('dv-light');
-        } catch (e) {}
-    }
-
     function init(){
-        correctTheme();
+        if (window.diskviewerFixTheme) window.diskviewerFixTheme($('db-diskviewer'), 'dv-light');
         expandRows = loadExpand();
 
         var handle = $('dv-drag-handle');
@@ -1395,6 +1332,7 @@
                 ev.preventDefault();
             }, { passive: false });
             handle.addEventListener('touchend', function(){ onHandleUp(); });
+            if (window.ResizeObserver) new ResizeObserver(applyContainerHeight).observe(handle);
         }
         wireRefresh();
         wireSpinButtons();
@@ -1402,92 +1340,25 @@
         wireScrollHint();
         wireNameTips();
 
-        paintFromCache();
+        try { window.localStorage.removeItem('diskviewer.lastModel.v1'); } catch(e) {}
+        if (cfg.initialModel && cfg.initialModel.sections) render(cfg.initialModel);
         fetchState();
         startPolling();
 
         if (!document._dvVisListener) {
             document._dvVisListener = true;
             document.addEventListener('visibilitychange', function(){
-                if (document.visibilityState === 'visible') {
+                if (!tileHidden()) {
+                    missedRefresh = false;
                     fetchState();
                 }
             });
             window.addEventListener('pageshow', function(){
-                fetchState();
+                if (!tileHidden()) fetchState();
             });
         }
     }
 
-    window.diskviewerRepaint = function(){
-        try {
-
-            cfg = window.diskviewerConfig || {};
-            dragStepRows    = +cfg.dragStepRows || 1;
-            refreshEnabled  = cfg.refreshEnabled !== false;
-            refreshInterval = +cfg.refreshInterval || 20000;
-            warningPct      = +cfg.warningPct  || 95;
-            criticalPct     = +cfg.criticalPct || 98;
-            tempWarning     = +cfg.tempWarning  || 45;
-            tempCritical    = +cfg.tempCritical || 55;
-            tempUnit        = (cfg.tempUnit === 'F') ? 'F' : 'C';
-            spaceSeverityEnabled = (cfg.spaceSeverityEnabled !== false);
-            defaultExpandLevel = +cfg.defaultExpandRows || 0;
-            if (defaultExpandLevel < 0) defaultExpandLevel = 0;
-            if (defaultExpandLevel > 3) defaultExpandLevel = 3;
-            enableSpinButton  = !!cfg.enableSpinButton;
-            poolHighlightUsed = !!cfg.poolHighlightUsed;
-            showFsBadge       = cfg.showFsBadge !== false;
-            showPower         = !!cfg.showPower;
-            showDecimalPct    = !!cfg.showDecimalPct;
-            showUsedColumn    = !!cfg.showUsedColumn;
-            showIdTooltip     = cfg.showIdTooltip !== false;
-            showSectionIndicators = cfg.showSectionIndicators !== false;
-            showActivity      = !!cfg.showActivity;
-            activityWarning   = +cfg.activityWarning  || 95;
-            activityCritical  = +cfg.activityCritical || 98;
-            fontSize          = (cfg.fontSize === 'small' || cfg.fontSize === 'large') ? cfg.fontSize : 'default';
-
-            var handle = $('dv-drag-handle');
-            if (handle && !handle._dvBound) {
-                handle._dvBound = true;
-                handle.addEventListener('mousedown', onHandleDown);
-                handle.addEventListener('keydown', onHandleKey);
-                handle.addEventListener('touchstart', function(ev){
-                    var t = ev.touches[0];
-                    if (!t) return;
-                    onHandleDown({ clientY: t.clientY, button: 0, preventDefault: function(){ ev.preventDefault(); } });
-                }, { passive: false });
-                handle.addEventListener('touchmove', function(ev){
-                    var t = ev.touches[0];
-                    if (!t || !dragState) return;
-                    onHandleMove({ clientY: t.clientY });
-                    ev.preventDefault();
-                }, { passive: false });
-                handle.addEventListener('touchend', function(){ onHandleUp(); });
-            }
-            wireRefresh();
-            wireSpinButtons();
-            wireBulkSpin();
-            wireScrollHint();
-            wireNameTips();
-
-            paintFromCache();
-
-            fetchState();
-
-            startPolling();
-        } catch(e) {
-
-        }
-    };
-
-    'use strict';
-
-    if (defaultExpandLevel < 0) defaultExpandLevel = 0;
-    if (defaultExpandLevel > 3) defaultExpandLevel = 3;
-
-    function $(id){ return document.getElementById(id); }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
     } else {

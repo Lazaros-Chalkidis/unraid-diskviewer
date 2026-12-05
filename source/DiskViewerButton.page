@@ -1,6 +1,6 @@
 Menu="Buttons:0"
 Title="Disk Viewer"
-Icon="hdd.svg"
+Icon="hdd-o"
 ---
 <?php
 /* ============================================================================
@@ -9,15 +9,14 @@ Icon="hdd.svg"
    License: GPLv3
    ========================================================================= */
 
-// unraid's resolved theme first, cfg fallback (cfg can be empty when theme was never explicitly set)
-$dvb_theme = (string)($GLOBALS['display']['theme'] ?? '');
-if ($dvb_theme === '') {
-    $dvb_cfg   = @parse_ini_file('/boot/config/plugins/dynamix/dynamix.cfg', true);
-    $dvb_theme = (string)($dvb_cfg['display']['theme'] ?? '');
-}
-if (!in_array($dvb_theme, ['black','white','azure','gray'], true)) $dvb_theme = 'black';
+require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_owner.php';
+?>
+<style>.nav-item.DiskViewerButton:not(.dv-on){display:none}</style>
+<?php
+if (DiskViewerOwner::setting('HEADER_SHOW_BADGE', '1') === '0') return;
+
 $dvb_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-header.js');
 if ($dvb_ver === '') $dvb_ver = date('YmdHis');
 ?>
-<script>window.diskviewerTheme=<?= json_encode($dvb_theme, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script>window.diskviewerTheme=<?= json_encode(DiskViewerOwner::theme()) ?>;</script>
 <script src="/plugins/diskviewer/js/diskviewer-header.js?v=<?= $dvb_ver ?>"></script>

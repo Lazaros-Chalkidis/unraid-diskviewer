@@ -4,11 +4,8 @@
    License: GPLv3
    ========================================================================= */
 
-/* tokens, duplicated from the widget so the tool has no load-order dependency on it */
 :root {
-  --dvt-bg:            #1a1a1a;
   --dvt-surface:       #242424;
-  --dvt-surface2:      #2e2e2e;
   --dvt-border:        rgba(255,255,255,.10);
   --dvt-border-strong: rgba(255,255,255,.18);
   --dvt-border-subtle: rgba(255,255,255,.06);
@@ -16,9 +13,7 @@
   --dvt-text-mid:      rgba(255,255,255,.65);
   --dvt-text-dim:      rgba(255,255,255,.45);
   --dvt-text-muted:    rgba(255,255,255,.30);
-  --dvt-accent:        #42a5f5;
   --dvt-member:        #42a5f5;
-  --dvt-radius:        6px;
   --dvt-bg-subtle:     rgba(255,255,255,.04);
   --dvt-bg-summary:    rgba(255,255,255,.12);
 
@@ -32,7 +27,7 @@
   --dvt-crit:          #e24b4a;
   --dvt-ok-text:       #4caf50;
   --dvt-warn-text:     #ffb443;
-  --dvt-crit-text:     #ff6a6a;
+  --dvt-crit-text:     #ff7a7a;
 }
 
 .dvt-wrapper {
@@ -43,50 +38,19 @@
   box-sizing: border-box;
   display: block;
 }
+@media (min-width: 769px) {
+  .dvt-wrapper.dvt-theme-azure,
+  .dvt-wrapper.dvt-theme-gray {
+    width: 99%;
+    max-width: 99%;
+  }
+}
 @media (max-width: 768px) {
   .dvt-wrapper {
     width: 95%;
     max-width: 95%;
   }
 }
-
-.dvt-tabs {
-  display: flex;
-  align-items: flex-end;
-  gap: .4rem;
-  position: relative;
-  margin: 0;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.dvt-tabs::-webkit-scrollbar { display: none; }
-/* tabs */
-.dvt-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  padding: .55rem .9rem;
-  border: 1px solid var(--dvt-border);
-  border-bottom: 0;
-  border-radius: .55rem .55rem 0 0;
-  background: var(--dvt-bg-subtle);
-  color: var(--dvt-text-mid);
-  cursor: pointer;
-  font-weight: 700;
-  user-select: none;
-  transition: background .25s ease, color .25s ease, border-color .25s ease;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.dvt-tab .dvt-tabicon { opacity: .9; font-size: 1.05em; }
-.dvt-tab:hover { background: var(--dvt-border-subtle); color: var(--dvt-text); }
-.dvt-tab.active {
-  background: rgba(0,0,0,.35);
-  color: var(--dvt-text);
-  border-color: rgba(244,125,66,.55);
-}
-.dvt-tabs .dvt-tab--right { margin-left: auto; }
 
 .dvt-panel {
   padding: 1.25rem;
@@ -116,16 +80,6 @@
 }
 .dvt-loading__text { font-size: .85rem; color: var(--dvt-text-muted); }
 
-.dvt-disabled {
-  text-align: center;
-  padding: 4rem 2rem;
-  color: var(--dvt-text-dim);
-}
-.dvt-disabled-icon { font-size: 3rem; margin-bottom: 1rem; color: var(--dvt-text-muted); }
-.dvt-disabled h2   { margin: 0 0 .5rem; color: var(--dvt-text); font-weight: 600; }
-.dvt-disabled p    { margin: 0 auto; color: var(--dvt-text-dim); }
-
-/* page header */
 .dvt-header {
   display: flex;
   align-items: flex-start;
@@ -170,25 +124,9 @@
   width: auto !important;
 }
 
-.dvt-select {
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  background: var(--dvt-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23999'/%3E%3C/svg%3E") no-repeat right .5rem center;
-  background-size: 10px 6px;
-  color: var(--dvt-text);
-  border: 1px solid var(--dvt-accent);
-  border-radius: 4px;
-  padding: .4rem 1.5rem .4rem .5rem;
-  font-size: .95rem;
-  cursor: pointer;
-}
-
-/* disks tab */
 .dvt-overview-disks { margin-top: .5rem; }
 .dvt-empty { padding: 2rem; text-align: center; color: var(--dvt-text-dim); }
 
-/* overview table */
 .dvt-tbl-scroll {
   overflow-x: auto;
 }
@@ -283,7 +221,6 @@
 .dvt-speed-num { line-height: 14px; }
 .dvt-speed--r svg { color: var(--dvt-ok); }
 .dvt-speed--w svg { color: var(--dvt-crit); }
-.dvt-speed-na { line-height: 14px; color: var(--dvt-text-muted); }
 
 .dvt-tip {
   position: fixed;
@@ -316,7 +253,6 @@
   letter-spacing: .2px;
 }
 
-/* the tip floats on its own dark background, so it keeps the dark-theme text colours */
 .dvt-light .dvt-tip {
   --dvt-text:          rgba(255,255,255,.85);
   --dvt-text-mid:      rgba(255,255,255,.65);
@@ -332,6 +268,8 @@
 
 .dvt-sub-missing { color: var(--dvt-warn-text); }
 
+.dvt-sub-stale { font-size: 0.99rem; color: var(--dvt-crit-text); }
+
 .dvt-missing-label {
   font-size: .75em;
   font-weight: 600;
@@ -339,8 +277,6 @@
   color: var(--dvt-warn-text);
   white-space: nowrap;
 }
-
-.dvt-ph { color: var(--dvt-text-muted); }
 .dvt-na {
   color: var(--dvt-text-muted);
   font-style: italic;
@@ -422,7 +358,6 @@
 .dvt-tbl thead th:last-child { padding-right: .9rem; }
 
 .dvt-col-used { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; overflow: hidden; padding-left: 26px; }
-.dvt-col-used--na { padding-left: 0; align-items: center; justify-content: center; }
 .dvt-col-used-line { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
 .dvt-col-used-bytes {
   font-family: monospace, ui-monospace, SFMono-Regular, Menlo, Consolas;
@@ -433,25 +368,21 @@
   font-family: monospace, ui-monospace, SFMono-Regular, Menlo, Consolas;
   font-size: .9em; font-weight: 500; color: var(--dvt-text-mid); line-height: 1; flex-shrink: 0;
 }
-.dvt-col-used-pct--warn { color: var(--dvt-warn); }
-.dvt-col-used-pct--crit { color: var(--dvt-crit); }
+.dvt-col-used-pct--warn { color: var(--dvt-warn-text); }
+.dvt-col-used-pct--crit { color: var(--dvt-crit-text); }
 
 .dvt-col-age { font-size: .9em; white-space: nowrap; }
 .dvt-col-bar { height: 4px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
-/* light theme overrides */
 .dvt-light .dvt-col-bar { background: rgba(0,0,0,.10); }
-.dvt-col-bar--empty { background: transparent; }
 .dvt-bar-fill { height: 100%; transition: width .3s ease; border-radius: 2px; }
 .dvt-bar-fill--ok   { background: var(--dvt-ok);   }
 .dvt-bar-fill--warn { background: var(--dvt-warn); }
 .dvt-bar-fill--crit { background: var(--dvt-crit); }
 
-/* scoped to used, to stay in step with the widget */
 .dvt-col-used .dvt-bar-fill--ok   { background: linear-gradient(90deg, color-mix(in srgb, var(--dvt-ok)   30%, transparent), var(--dvt-ok));   }
 .dvt-col-used .dvt-bar-fill--warn { background: linear-gradient(90deg, color-mix(in srgb, var(--dvt-warn) 30%, transparent), var(--dvt-warn)); }
 .dvt-col-used .dvt-bar-fill--crit { background: linear-gradient(90deg, color-mix(in srgb, var(--dvt-crit) 30%, transparent), var(--dvt-crit)); }
 
-/* disk-activity in the speed column - fixed-width block centred in the column (aligns with the centred header); idle is centred text */
 .dvt-col-act { display: flex; flex-direction: column; align-items: center; line-height: 1.1; overflow: hidden; }
 .dvt-act-inner { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100px; max-width: 100%; }
 .dvt-col-act--idle .dvt-act-inner { width: auto; }
@@ -468,7 +399,6 @@
 .dvt-act-fill--ok   { background: var(--dvt-ok);   }
 .dvt-act-fill--warn { background: var(--dvt-warn); }
 .dvt-act-fill--crit { background: var(--dvt-crit); }
-/* idle/sleep: just the text, no bar */
 .dvt-col-act--idle .dvt-act-pct,
 .dvt-col-act--idle .dvt-act-bar { display: none; }
 
@@ -495,7 +425,6 @@
 .dvt-tbl__row--member td  { background: color-mix(in srgb, var(--dvt-member) 10%, transparent); color: var(--dvt-text-mid); }
 .dvt-tbl__name { font-weight: 500; }
 
-/* a missing disk has no numbers, so the label may run over the blank free and used cells */
 .dvt-tbl td.dvt-tbl__missing {
   overflow: visible;
   text-overflow: clip;
@@ -513,18 +442,6 @@
 .dvt-tbl thead th.dvt-hd--crit { color: var(--dvt-crit-text) !important; }
 
 .dvt-tbl__row--summary .dvt-bolt svg { width: 18px; height: 18px; }
-
-.dvt-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--dvt-text-muted);
-}
-.dvt-dot--ok   { background: var(--dvt-ok); }
-.dvt-dot--warn { background: var(--dvt-warn); }
-.dvt-dot--crit { background: var(--dvt-crit); }
-.dvt-dot--na   { background: var(--dvt-text-muted); }
 
 .dvt-fs-pill {
   display: inline-block;
@@ -545,7 +462,6 @@
 .dvt-pwr { color: #6bb3ff; }
 .dvt-light .dvt-pwr { color: #1565c0; }
 
-/* watt stacked under the temp; sizes sum to one line so the row height holds */
 .dvt-temp-stack {
   display: inline-flex;
   flex-direction: column;
@@ -553,7 +469,7 @@
   justify-content: center;
   line-height: 1;
   position: relative;
-  top: -1px;  /* align temp with single-line temps */
+  top: -1px;
 }
 .dvt-temp-stack .dvt-temp-top { line-height: 1; font-size: .88em; }
 .dvt-temp-stack .dvt-pwr {
@@ -600,15 +516,6 @@
 .dvt-gear:hover { color: var(--dvt-text); }
 .dvt-gear svg { width: 14px; height: 14px; }
 
-.dvt-disks-layout {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 1rem;
-}
-@media (max-width: 768px) {
-  .dvt-disks-layout { grid-template-columns: 1fr; }
-}
-
 @media (max-width: 768px) {
   .dvt-header__right { align-items: flex-start; }
 }
@@ -618,9 +525,7 @@
   --dvt-status-div:    rgba(0,0,0,.09);
   --dvt-status-dim:    rgba(0,0,0,.25);
   --dvt-status-lip:    rgba(255,255,255,.75);
-  --dvt-bg:            #f5f5f5;
   --dvt-surface:       #ffffff;
-  --dvt-surface2:      #f0f0f0;
   --dvt-border:        rgba(0,0,0,.12);
   --dvt-border-strong: rgba(0,0,0,.20);
   --dvt-border-subtle: rgba(0,0,0,.06);
@@ -632,29 +537,23 @@
   --dvt-bg-summary:    rgba(0,0,0,.05);
   --dvt-member:        #1976d2;
   --dvt-ok-text:       #2e7d32;
-  --dvt-warn-text:     #b35e00;
-  --dvt-crit-text:     #c62828;
+  --dvt-warn-text:     #9a5000;
+  --dvt-crit-text:     #bf2626;
 }
 
 .dvt-theme-azure {
-  --dvt-bg:       #eef3f8;
-  --dvt-surface:  #f9fbfd;
-  --dvt-surface2: #eef3f8;
-  --dvt-member:   #1565c0;
+  --dvt-surface:   #f9fbfd;
+  --dvt-member:    #1565c0;
+  --dvt-warn-text: #824400;
+  --dvt-crit-text: #a22121;
 }
 
 .dvt-theme-gray {
-  --dvt-bg:            #1c2833;
   --dvt-surface:       #212f3d;
-  --dvt-surface2:      #2a3a49;
   --dvt-text:          rgba(255,255,255,.92);
   --dvt-text-mid:      rgba(255,255,255,.70);
   --dvt-border:        rgba(255,255,255,.13);
-}
-.dvt-light .dvt-tab.active {
-  background: rgba(255,255,255,.85);
-  color: rgba(0,0,0,.85);
-  border-color: rgba(244,125,66,.55);
+  --dvt-crit-text:     #ff8a8a;
 }
 .dvt-light .dvt-panel {
   background: rgba(255,255,255,.5);
@@ -705,7 +604,6 @@
 .dvt-status-item--warn { color: var(--dvt-warn-text); }
 .dvt-status-item--crit { color: var(--dvt-crit-text); }
 
-
 @keyframes dvt-status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 .dvt-status-item--blink { animation: dvt-status-pulse 1.1s ease-in-out infinite; }
 
@@ -716,7 +614,6 @@
   letter-spacing: .02em;
 }
 
-/* black fill in every theme, the severity stays in the border and the text */
 .dvt-status-tip {
   display: none;
   position: absolute;

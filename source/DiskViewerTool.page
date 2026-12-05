@@ -12,40 +12,18 @@ Title="Disk Viewer"
    License: GPLv3
    ========================================================================= */
 
-require_once '/usr/local/emhttp/plugins/dynamix/include/Helpers.php';
 require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php';
 
-$cfg = @parse_plugin_cfg('diskviewer', true) ?: [];
-
-// unraid's resolved theme first, cfg fallback (cfg can be empty when theme was never explicitly set)
-$unraid_theme = (string)($GLOBALS['display']['theme'] ?? '');
-if ($unraid_theme === '') {
-    $dynamix_cfg  = @parse_ini_file('/boot/config/plugins/dynamix/dynamix.cfg', true);
-    $unraid_theme = (string)($dynamix_cfg['display']['theme'] ?? '');
-}
-// tool only needs light vs dark, not the widget's four-theme tuning
-$dvt_theme    = in_array($unraid_theme, ['black','white','azure','gray'], true) ? $unraid_theme : 'black';
-$dvt_light    = in_array($dvt_theme, ['white', 'azure'], true);
-$lightClass   = $dvt_light ? ' dvt-light' : '';
-$themeClass   = ' dvt-theme-' . $dvt_theme;
-
-
-// cache-bust js/css so a reinstall serves fresh files instead of the browser's cached copy
 $dvt_asset_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-tool.js');
 if ($dvt_asset_ver === '') $dvt_asset_ver = date('YmdHis');
 
-$tool_config = [
-    'dvToken'    => DiskViewerEndpoint::generateNonce(),
-    'csrfToken'  => DiskViewerEndpoint::currentCsrf(),
-    'lightTheme' => $dvt_light,
-];
-$tool_config_json = json_encode($tool_config, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$tool_config_json = DiskViewerEndpoint::json(['csrfToken' => DiskViewerEndpoint::currentCsrf()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 
 <link rel="stylesheet" type="text/css" href="/plugins/diskviewer/css/tool.css?v=<?= $dvt_asset_ver ?>">
 <script>window.diskviewerToolConfig = <?= $tool_config_json ?>;</script>
 
-<div class="dvt-wrapper<?= $themeClass . $lightClass ?>">
+<div class="dvt-wrapper <?= DiskViewerEndpoint::themeClass('dvt') ?>">
 
   <div class="dvt-panel">
 
@@ -75,6 +53,7 @@ $tool_config_json = json_encode($tool_config, JSON_UNESCAPED_SLASHES | JSON_HEX_
 
 </div>
 
+<script defer src="/plugins/diskviewer/js/diskviewer-theme.js?v=<?= $dvt_asset_ver ?>"></script>
 <script defer src="/plugins/diskviewer/js/diskviewer-tool.js?v=<?= $dvt_asset_ver ?>"></script>
 
 <script>

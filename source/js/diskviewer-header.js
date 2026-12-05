@@ -4,7 +4,6 @@
    License: GPLv3
    ========================================================================= */
 
-// unraid calls this from the navbar button's onclick
 function DiskViewerButton(){
     var action = (window.diskviewerHeaderAction) || 'main';
     if (action === 'settings') {
@@ -31,7 +30,6 @@ function DiskViewerButton(){
     var tooltipText   = '#ddd';
     var tooltipSev    = { ok: '#4caf50', warning: '#ffb300', critical: '#f44336' };
 
-    // matches --dv-ok / --dv-warn / --dv-crit from the stylesheet
     var SEV_COLOR = {
         ok:       '#4caf50',
         warning:  '#ef9f27',
@@ -61,7 +59,6 @@ function DiskViewerButton(){
       + '<path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>'
       + '</svg>';
 
-    // one tight halo, not two stacked, or a 10px glyph turns into a blur
     var PCT_SVG =
         '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" '
       + 'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" '
@@ -74,12 +71,14 @@ function DiskViewerButton(){
     var MARKER_FILTER_DARK  = 'drop-shadow(0 0 .75px rgba(0,0,0,.9))';
     var MARKER_FILTER_LIGHT = 'drop-shadow(0 0 .75px rgba(255,255,255,.9))';
 
-    // inject the disk icon + the three severity markers into the navbar once
+    var setupTries = 0;
+
     function setup(){
         navItem = document.querySelector('.nav-item.DiskViewerButton');
-        if(!navItem){ setTimeout(setup, 500); return; }
-
-        navItem.style.display = 'none';
+        if(!navItem){
+            if (++setupTries < 20) setTimeout(setup, 500);
+            return;
+        }
 
         var link = navItem.querySelector('a');
         if(link){
@@ -195,12 +194,16 @@ function DiskViewerButton(){
         }
 
         poll();
-        setInterval(poll, 30000);
+        setInterval(function(){
+            if (!document.hidden) poll();
+        }, 30000);
+        document.addEventListener('visibilitychange', function(){
+            if (!document.hidden) poll();
+        });
 
-        // the tooltip paints its own background, so severity needs its own per-theme colours
         var themePalette = {
             black: { bg: '#1a1a1a', border: '#555',    text: '#dddddd', ok: '#4caf50', warn: '#ffb300', crit: '#f44336' },
-            gray:  { bg: '#2a2a2a', border: '#555',    text: '#e8e8e8', ok: '#4caf50', warn: '#ffb300', crit: '#f44336' },
+            gray:  { bg: '#2a2a2a', border: '#555',    text: '#e8e8e8', ok: '#4caf50', warn: '#ffb300', crit: '#ff6a6a' },
             white: { bg: '#ffffff', border: '#cdcdcd', text: '#222222', ok: '#2e7d32', warn: '#8f6a00', crit: '#b3261e' },
             azure: { bg: '#fbfdff', border: '#bcd2e8', text: '#1a3149', ok: '#2e7d32', warn: '#8f6a00', crit: '#b3261e' }
         };
@@ -268,9 +271,6 @@ function DiskViewerButton(){
 
             link.removeAttribute('title');
         }
-
-        window.diskviewerShowTooltip = showHeaderTooltip;
-        window.diskviewerHideTooltip = hideHeaderTooltip;
     }
 
     function renderTooltip(issues){
@@ -290,11 +290,11 @@ function DiskViewerButton(){
             var color = sevColor[it.severity] || tooltipText;
             var name  = String(it.name  || '?').toUpperCase();
 
-            var ax    = (it.axis === 'errors') ? '' : (axisLabel[it.axis] || String(it.axis || '').toUpperCase());
+            var ax    = (it.axis === 'errors' || it.by_free) ? '' : (axisLabel[it.axis] || String(it.axis || '').toUpperCase());
             var label = String(it.label || '');
             cells +=
                 '<span style="font-weight:600;text-align:left;color:' + color + ';">'                                  + escapeHtml(name)  + '</span>' +
-                '<span style="opacity:0.9;font-size:10px;font-weight:700;letter-spacing:0.04em;color:' + color + ';">' + escapeHtml(ax)    + '</span>' +
+                '<span style="font-size:10px;font-weight:700;letter-spacing:0.04em;color:' + color + ';">'             + escapeHtml(ax)    + '</span>' +
                 '<span style="font-weight:700;text-align:right;color:' + color + ';">'                                 + escapeHtml(label) + '</span>';
         }
         diskTooltip.innerHTML =
@@ -312,18 +312,16 @@ function DiskViewerButton(){
 
     function applyState(temp, healthSev, util, errorsSev, issues, tempBlink){
 
-        // badge disabled in settings, hide the whole nav item
         if (temp === 'off' || healthSev === 'off' || util === 'off' || errorsSev === 'off') {
-            navItem.style.display = 'none';
+            navItem.classList.remove('dv-on');
             return;
         }
 
-        navItem.style.display = '';
+        navItem.classList.add('dv-on');
 
         if (thermo) {
             thermo.style.color = SEV_COLOR[temp] || SEV_COLOR.ok;
 
-            // honour the user's reduced-motion setting before starting the pulse
             var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             var wantBlink = (tempBlink === true) && !reduceMotion;
             if (wantBlink && !thermoBlink && thermo.animate) {
@@ -356,8 +354,11 @@ function DiskViewerButton(){
         renderTooltip(issues);
     }
 
-    // 30s poll, repaints the markers from the cached severities
+    var pollBusy = false;
+
     function poll(){
+        if (pollBusy) return;
+        pollBusy = true;
         var x = new XMLHttpRequest();
         x.open('GET', '/plugins/diskviewer/include/diskviewer_header.php?t=' + Date.now());
         x.timeout = 5000;
@@ -376,12 +377,16 @@ function DiskViewerButton(){
                 var issues = Array.isArray(r.disk_issues) ? r.disk_issues : [];
                 applyState(t, h, u, e, issues, tb);
             } catch(e2){
-                navItem.style.display = 'none';
+                navItem.classList.remove('dv-on');
             }
         };
-        x.onerror = x.ontimeout = function(){};
+        x.onloadend = function(){ pollBusy = false; };
         x.send();
     }
 
-    setTimeout(setup, 2000);
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setup);
+    } else {
+        setup();
+    }
 })();

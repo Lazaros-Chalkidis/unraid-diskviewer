@@ -9,161 +9,12 @@ Title="Disk Viewer Settings"
    License: GPLv3
    ========================================================================= */
 
-require_once '/usr/local/emhttp/plugins/dynamix/include/Helpers.php';
 require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php';
 
-const DV_PLUGIN   = 'diskviewer';
 const DV_CFG_FILE = '/boot/config/plugins/diskviewer/diskviewer.cfg';
-
-// form sanitizers, every posted value gets clamped through one of these
-$yn = static fn($v, $d = '0') => ((string)($v ?? $d) === '1') ? '1' : '0';
-
-$clamp_int = static function($v, int $min, int $max, int $default): string {
-    $n = is_numeric($v) ? (int)$v : $default;
-    if ($n < $min) $n = $min;
-    if ($n > $max) $n = $max;
-    return (string)$n;
-};
-
-$clamp_interval = static function($v): string {
-    $allowed = ['5','10','20','30','50','80','100'];
-    return in_array((string)$v, $allowed, true) ? (string)$v : '20';
-};
-
-$clean_ids = static function($v): string {
-    $ids = [];
-    foreach (preg_split('/\s+/', trim((string)$v)) as $tok) {
-        if ($tok !== '' && preg_match('~^[A-Za-z0-9._:\-]+$~', $tok)) $ids[$tok] = true;
-    }
-    return implode(' ', array_keys($ids));
-};
-
-// settings apply: rebuild the cfg from the posted fields, then write it back
-$dv_save_error = '';
-$dv_applying   = isset($_POST['#apply']);
-if ($dv_applying && !DiskViewerEndpoint::validateCsrf()) {
-    $dv_applying   = false;
-    $dv_save_error = 'The security token did not match. Reload the page and try again.';
-}
-
-if ($dv_applying) {
-
-    $new_cfg = @parse_ini_file(DV_CFG_FILE) ?: [];
-
-    $tabIn = (string)($_POST['dv_active_tab'] ?? 'widget');
-    $tabIn = in_array($tabIn, ['widget','tool'], true) ? $tabIn : 'widget';
-    $new_cfg['DV_ACTIVE_TAB'] = $tabIn;
-
-    if ($tabIn === 'widget') {
-
-    $new_cfg['REFRESH_ENABLED']   = $yn($_POST['REFRESH_ENABLED']  ?? '1', '1');
-    $new_cfg['REFRESH_INTERVAL']  = $clamp_interval($_POST['REFRESH_INTERVAL'] ?? 20);
-    $new_cfg['DRAG_STEP_ROWS']    = $clamp_int($_POST['DRAG_STEP_ROWS'] ?? 1, 1, 5, 1);
-
-    $new_cfg['ENABLE_SPIN_BUTTON']   = $yn($_POST['ENABLE_SPIN_BUTTON'] ?? '1', '1');
-
-    $new_cfg['SHOW_UNASSIGNED']      = $yn($_POST['SHOW_UNASSIGNED']      ?? '0', '0');
-    $new_cfg['SHOW_ARRAY']           = $yn($_POST['SHOW_ARRAY']           ?? '1', '1');
-    $new_cfg['SHOW_CACHE']           = $yn($_POST['SHOW_CACHE']           ?? '1', '1');
-    $new_cfg['SHOW_POOLS']           = $yn($_POST['SHOW_POOLS']           ?? '1', '1');
-
-    $new_cfg['HEADER_SHOW_BADGE']    = $yn($_POST['HEADER_SHOW_BADGE'] ?? '1', '1');
-
-    $clickActionIn = (string)($_POST['HEADER_CLICK_ACTION'] ?? 'main');
-    $new_cfg['HEADER_CLICK_ACTION']  = in_array($clickActionIn, ['main','widget','tool','settings'], true)
-        ? $clickActionIn : 'main';
-
-    $new_cfg['POOL_HIGHLIGHT_USED']  = $yn($_POST['POOL_HIGHLIGHT_USED'] ?? '0', '1');
-
-    $new_cfg['SHOW_FS_BADGE']        = $yn($_POST['SHOW_FS_BADGE'] ?? '1', '1');
-
-
-    $new_cfg['SHOW_DECIMAL_PCT']     = $yn($_POST['SHOW_DECIMAL_PCT'] ?? '1', '1');
-
-    $new_cfg['SHOW_USED_COLUMN']     = $yn($_POST['SHOW_USED_COLUMN'] ?? '1', '1');
-
-    $new_cfg['SHOW_ACTIVITY']        = $yn($_POST['SHOW_ACTIVITY'] ?? '0', '1');
-    $new_cfg['ACTIVITY_WARN_PCT']    = $clamp_int($_POST['ACTIVITY_WARN_PCT'] ?? 95, 1,  99,  95);
-    $new_cfg['ACTIVITY_CRIT_PCT']    = $clamp_int($_POST['ACTIVITY_CRIT_PCT'] ?? 98, 2, 100,  98);
-
-    $new_cfg['SHOW_ID_TOOLTIP']      = $yn($_POST['SHOW_ID_TOOLTIP'] ?? '1', '1');
-
-    $new_cfg['SHOW_MISSING_DISKS']   = $yn($_POST['SHOW_MISSING_DISKS'] ?? '1', '1');
-
-    $new_cfg['SHOW_BOOT_DEVICE']      = $yn($_POST['SHOW_BOOT_DEVICE'] ?? '0', '1');
-
-    $new_cfg['SHOW_SECTION_INDICATORS'] = $yn($_POST['SHOW_SECTION_INDICATORS'] ?? '1', '1');
-
-    $new_cfg['FONT_SIZE']            = in_array($_POST['FONT_SIZE'] ?? 'default', ['small','default','large'], true) ? $_POST['FONT_SIZE'] : 'default';
-
-    $mode_in = strtolower((string)($_POST['SPACE_SEVERITY_MODE'] ?? 'inherit'));
-    $new_cfg['SPACE_SEVERITY_MODE'] = in_array($mode_in, ['inherit','custom','disabled'], true)
-        ? $mode_in : 'inherit';
-    $new_cfg['SPACE_WARNING_PCT']   = $clamp_int($_POST['SPACE_WARNING_PCT']  ?? 70,  1,  99,  70);
-    $new_cfg['SPACE_CRITICAL_PCT']  = $clamp_int($_POST['SPACE_CRITICAL_PCT'] ?? 90,  2, 100,  90);
-    $new_cfg['HIDDEN_DEVICES']      = $clean_ids($_POST['HIDDEN_DEVICES'] ?? '');
-
-    } else {
-
-    $new_cfg['TOOL_REFRESH_ENABLED']     = $yn($_POST['TOOL_REFRESH_ENABLED'] ?? '1', '1');
-    $new_cfg['TOOL_REFRESH_INTERVAL']    = $clamp_interval($_POST['TOOL_REFRESH_INTERVAL'] ?? 10);
-    $new_cfg['TOOL_ENABLE_SPIN_BUTTON']  = $yn($_POST['TOOL_ENABLE_SPIN_BUTTON'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_UNASSIGNED']     = $yn($_POST['TOOL_SHOW_UNASSIGNED'] ?? '0', '0');
-    $new_cfg['TOOL_SHOW_ARRAY']          = $yn($_POST['TOOL_SHOW_ARRAY'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_CACHE']          = $yn($_POST['TOOL_SHOW_CACHE'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_POOLS']          = $yn($_POST['TOOL_SHOW_POOLS'] ?? '1', '1');
-
-    $new_cfg['TOOL_HEADER_SHOW_BADGE']   = $yn($_POST['TOOL_HEADER_SHOW_BADGE'] ?? '1', '1');
-    $toolClickIn = (string)($_POST['TOOL_HEADER_CLICK_ACTION'] ?? 'main');
-    $new_cfg['TOOL_HEADER_CLICK_ACTION'] = in_array($toolClickIn, ['main','widget','tool','settings'], true) ? $toolClickIn : 'main';
-    $new_cfg['TOOL_SHOW_DECIMAL_PCT']    = $yn($_POST['TOOL_SHOW_DECIMAL_PCT'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_USED_COLUMN']    = $yn($_POST['TOOL_SHOW_USED_COLUMN'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_ACTIVITY']       = $yn($_POST['TOOL_SHOW_ACTIVITY'] ?? '0', '0');
-    $new_cfg['TOOL_ACTIVITY_WARN_PCT']   = $clamp_int($_POST['TOOL_ACTIVITY_WARN_PCT'] ?? 95, 1,  99,  95);
-    $new_cfg['TOOL_ACTIVITY_CRIT_PCT']   = $clamp_int($_POST['TOOL_ACTIVITY_CRIT_PCT'] ?? 98, 2, 100,  98);
-    $new_cfg['TOOL_SHOW_ID_TOOLTIP']     = $yn($_POST['TOOL_SHOW_ID_TOOLTIP'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_MISSING_DISKS']  = $yn($_POST['TOOL_SHOW_MISSING_DISKS'] ?? '1', '1');
-    $new_cfg['TOOL_SHOW_BOOT_DEVICE']    = $yn($_POST['TOOL_SHOW_BOOT_DEVICE'] ?? '0', '1');
-    $new_cfg['TOOL_SHOW_SECTION_INDICATORS'] = $yn($_POST['TOOL_SHOW_SECTION_INDICATORS'] ?? '1', '1');
-    $new_cfg['TOOL_FONT_SIZE']           = in_array($_POST['TOOL_FONT_SIZE'] ?? 'default', ['small','default','large'], true) ? $_POST['TOOL_FONT_SIZE'] : 'default';
-    $toolModeIn = strtolower((string)($_POST['TOOL_SPACE_SEVERITY_MODE'] ?? 'inherit'));
-    $new_cfg['TOOL_SPACE_SEVERITY_MODE'] = in_array($toolModeIn, ['inherit','custom','disabled'], true) ? $toolModeIn : 'inherit';
-    $new_cfg['TOOL_SPACE_WARNING_PCT']   = $clamp_int($_POST['TOOL_SPACE_WARNING_PCT']  ?? 70, 1,  99,  70);
-    $new_cfg['TOOL_SPACE_CRITICAL_PCT']  = $clamp_int($_POST['TOOL_SPACE_CRITICAL_PCT'] ?? 90, 2, 100,  90);
-    $new_cfg['TOOL_HIDDEN_DEVICES']      = $clean_ids($_POST['TOOL_HIDDEN_DEVICES'] ?? '');
-    }
-
-    $ini = '';
-    foreach ($new_cfg as $k => $v) {
-        $v = preg_replace('/[\x00-\x1f\x7f]/', '', (string)$v);  // strip control chars and escape quotes so the ini can't be broken out of
-        $v = str_replace(['\\', '"'], ['\\\\', '\\"'], $v);
-        $ini .= "{$k}=\"{$v}\"\n";
-    }
-
-    $dv_dir = dirname(DV_CFG_FILE);
-    if (!is_dir($dv_dir) && !@mkdir($dv_dir, 0755, true) && !is_dir($dv_dir)) {
-        $dv_save_error = 'Could not create the settings folder on the flash drive.';
-    } elseif (@file_get_contents(DV_CFG_FILE) === $ini) {
-        // nothing changed, don't spend a flash write on it
-    } else {
-        $dv_tmp = DV_CFG_FILE . '.' . getmypid() . '.tmp';
-        if (@file_put_contents($dv_tmp, $ini) === false || !@rename($dv_tmp, DV_CFG_FILE)) {
-            @unlink($dv_tmp);
-            $dv_save_error = 'Could not write the settings to the flash drive.';
-        } else {
-            @chmod(DV_CFG_FILE, 0644);
-        }
-    }
-
-    if ($dv_save_error !== '') $cfg = @parse_ini_file(DV_CFG_FILE) ?: [];
-    else                       $cfg = $new_cfg;
-} else {
-    $cfg = @parse_ini_file(DV_CFG_FILE) ?: [];
-}
 
 $def = [
     'REFRESH_ENABLED'      => '1',
-    'DV_ACTIVE_TAB'        => 'widget',
     'REFRESH_INTERVAL'     => '20',
     'DRAG_STEP_ROWS'       => '1',
     'ENABLE_SPIN_BUTTON'   => '1',
@@ -188,6 +39,9 @@ $def = [
     'SPACE_SEVERITY_MODE'  => 'inherit',
     'SPACE_WARNING_PCT'    => '70',
     'SPACE_CRITICAL_PCT'   => '90',
+    'SPACE_WARNING_GB'     => '150',
+    'SPACE_CRITICAL_GB'    => '75',
+    'HIDDEN_DEVICES'       => '',
 
     'TOOL_REFRESH_ENABLED'      => '1',
     'TOOL_REFRESH_INTERVAL'     => '10',
@@ -211,48 +65,112 @@ $def = [
     'TOOL_SPACE_SEVERITY_MODE'  => 'inherit',
     'TOOL_SPACE_WARNING_PCT'    => '70',
     'TOOL_SPACE_CRITICAL_PCT'   => '90',
+    'TOOL_SPACE_WARNING_GB'     => '150',
+    'TOOL_SPACE_CRITICAL_GB'    => '75',
+    'TOOL_HIDDEN_DEVICES'       => '',
 ];
-foreach ($def as $k => $v) {
-    if (!isset($cfg[$k]) || $cfg[$k] === '') $cfg[$k] = $v;
-}
 
-$active_tab = (string)($cfg['DV_ACTIVE_TAB'] ?? 'widget');
-if (!in_array($active_tab, ['widget','tool'], true)) $active_tab = 'widget';
+$rules = [
+    'REFRESH_INTERVAL'    => ['5', '10', '20', '30', '50', '80', '100'],
+    'DRAG_STEP_ROWS'      => [1, 5],
+    'HEADER_CLICK_ACTION' => ['main', 'widget', 'tool', 'settings'],
+    'ACTIVITY_WARN_PCT'   => [1, 99],
+    'ACTIVITY_CRIT_PCT'   => [2, 100],
+    'FONT_SIZE'           => ['small', 'default', 'large'],
+    'SPACE_SEVERITY_MODE' => ['inherit', 'custom', 'free', 'disabled'],
+    'SPACE_WARNING_PCT'   => [1, 99],
+    'SPACE_CRITICAL_PCT'  => [2, 100],
+    'SPACE_WARNING_GB'    => [2, 99999],
+    'SPACE_CRITICAL_GB'   => [1, 99998],
+    'HIDDEN_DEVICES'      => 'ids',
+];
 
-$widget_active = DiskViewerEndpoint::widgetActive();
-$headerBlockCls = 'dv-dimmed-block' . ($widget_active ? '' : ' dv-unlocked');
+$clean = static function (string $key, string $v) use ($def, $rules): string {
+    $rule = $rules[preg_replace('/^TOOL_/', '', $key)] ?? ['0', '1'];
+    if ($rule === 'ids') {
+        return implode(' ', array_unique(preg_grep('~^[A-Za-z0-9._:\-]+$~', preg_split('/\s+/', trim($v)))));
+    }
+    if (is_int($rule[0])) {
+        return (string)max($rule[0], min($rule[1], is_numeric($v) ? (int)$v : (int)$def[$key]));
+    }
+    return in_array($v, $rule, true) ? $v : $def[$key];
+};
 
-// unraid's resolved theme first, cfg fallback (cfg can be empty when theme was never explicitly set)
-$unraid_theme  = (string)($GLOBALS['display']['theme'] ?? '');
-if ($unraid_theme === '') {
-    $dynamix_cfg  = @parse_ini_file('/boot/config/plugins/dynamix/dynamix.cfg', true);
-    $unraid_theme = (string)($dynamix_cfg['display']['theme'] ?? '');
-}
-$valid_themes  = ['black','white','azure','gray'];
-$dv_theme      = in_array($unraid_theme, $valid_themes, true) ? $unraid_theme : 'black';
-$dv_light      = in_array($dv_theme, ['white','azure'], true);
-$themeClass    = ' dv-theme-' . $dv_theme;
-$lightClass    = $dv_light ? ' dv-light' : '';
-$rootClasses   = $themeClass . $lightClass;
+$cfg        = @parse_ini_file(DV_CFG_FILE) ?: [];
+$active_tab = DiskViewerEndpoint::param($_POST, 'dv_active_tab', DiskViewerEndpoint::param($_GET, 'tab', (string)($cfg['DV_ACTIVE_TAB'] ?? '')));
+if ($active_tab !== 'tool') $active_tab = 'widget';
 
-$plugin_version = '';
-$_pvFile = '/usr/local/emhttp/plugins/diskviewer/VERSION';
-if (is_readable($_pvFile)) {
-    $_pvRead = trim((string)@file_get_contents($_pvFile));
-    if ($_pvRead !== '') $plugin_version = $_pvRead;
-}
-if ($plugin_version === '') {
-    $plg = @file_get_contents('/boot/config/plugins/diskviewer/diskviewer.plg');
-    if ($plg && preg_match('/<!ENTITY\s+version\s+"([^"]+)"/i', $plg, $m)) {
-        $plugin_version = $m[1];
+$dv_save_error = '';
+if (isset($_POST['#apply'])) {
+    if (!DiskViewerEndpoint::validateCsrf()) {
+        $dv_save_error = 'The security token did not match. Reload the page and try again.';
+    } else {
+        $new_cfg = $cfg;
+        $prefix  = $active_tab === 'tool' ? 'TOOL_' : '';
+        foreach ($def as $key => $default) {
+            if (($prefix === 'TOOL_') !== (strncmp($key, 'TOOL_', 5) === 0)) continue;
+            $stored        = is_string($cfg[$key] ?? null) ? $cfg[$key] : $default;
+            $new_cfg[$key] = $clean($key, is_string($_POST[$key] ?? null) ? $_POST[$key] : $stored);
+        }
+        foreach ([['ACTIVITY_WARN_PCT', 'ACTIVITY_CRIT_PCT'], ['SPACE_WARNING_PCT', 'SPACE_CRITICAL_PCT']] as [$warn, $crit]) {
+            if ((int)$new_cfg[$prefix . $crit] <= (int)$new_cfg[$prefix . $warn]) {
+                $new_cfg[$prefix . $crit] = (string)min(100, (int)$new_cfg[$prefix . $warn] + 1);
+            }
+        }
+        if ((int)$new_cfg[$prefix . 'SPACE_CRITICAL_GB'] >= (int)$new_cfg[$prefix . 'SPACE_WARNING_GB']) {
+            $new_cfg[$prefix . 'SPACE_CRITICAL_GB'] = (string)((int)$new_cfg[$prefix . 'SPACE_WARNING_GB'] - 1);
+        }
+
+        $changed = false;
+        foreach ($new_cfg as $k => $v) {
+            if ($v !== ($cfg[$k] ?? $def[$k] ?? null)) { $changed = true; break; }
+        }
+
+        if ($changed) {
+            $new_cfg['DV_ACTIVE_TAB'] = $active_tab;
+            $ini = '';
+            foreach ($new_cfg as $k => $v) {
+                if (!is_scalar($v)) continue;
+                $v    = str_replace(['\\', '"'], ['\\\\', '\\"'], (string)preg_replace('/[\x00-\x1f\x7f]/', '', (string)$v));
+                $ini .= "{$k}=\"{$v}\"\n";
+            }
+            $dv_dir = dirname(DV_CFG_FILE);
+            $dv_tmp = DV_CFG_FILE . '.' . getmypid() . '.tmp';
+            if (!is_dir($dv_dir) && !@mkdir($dv_dir, 0755, true) && !is_dir($dv_dir)) {
+                $dv_save_error = 'Could not create the settings folder on the flash drive.';
+            } elseif (@file_put_contents($dv_tmp, $ini) === false || !@chmod($dv_tmp, 0644) || !@rename($dv_tmp, DV_CFG_FILE)) {
+                @unlink($dv_tmp);
+                $dv_save_error = 'Could not write the settings to the flash drive.';
+            }
+        }
+
+        if ($dv_save_error === '') {
+            echo '<script>location.replace(' . DiskViewerEndpoint::json('/Settings/DiskViewerSettings?tab=' . $active_tab, JSON_HEX_TAG) . ');</script>';
+            return;
+        }
     }
 }
+
+foreach ($def as $k => $v) {
+    if (!is_string($cfg[$k] ?? null) || $cfg[$k] === '') $cfg[$k] = $v;
+}
+
+$widget_active  = DiskViewerOwner::widget();
+$headerBlockCls = 'dv-dimmed-block' . ($widget_active ? '' : ' dv-unlocked');
+$headerLock     = $widget_active ? ' inert' : '';
+
+$plugin_version = trim((string)@file_get_contents('/usr/local/emhttp/plugins/diskviewer/VERSION'));
+if ($plugin_version === '' && preg_match('/<!ENTITY\s+version\s+"([^"]+)"/i', (string)@file_get_contents('/boot/config/plugins/diskviewer.plg'), $m)) {
+    $plugin_version = $m[1];
+}
 if ($plugin_version === '') $plugin_version = 'dev';
+
+$dv_asset_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/css/settings.css');
 ?>
 
-<link rel="stylesheet" type="text/css" href="/plugins/diskviewer/css/settings.css">
+<link rel="stylesheet" type="text/css" href="/plugins/diskviewer/css/settings.css?v=<?= $dv_asset_ver ?>">
 
-<form name="diskviewer_settings" method="post" class="diskviewer-settings<?= $rootClasses ?>" autocomplete="off">
+<form name="diskviewer_settings" method="post" class="diskviewer-settings <?= DiskViewerEndpoint::themeClass('dv') ?>" autocomplete="off" novalidate>
 
 <?php
 
@@ -270,8 +188,12 @@ $toggleShow = function($name, $val, $default = '1') use ($toggle) {
     return $toggle($name, $val, $default, 'Show', 'Hide');
 };
 
-$dvHideable = DiskViewerEndpoint::hideableDevices();
-$dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
+$dvHideableBy = [
+    'HIDDEN_DEVICES'      => DiskViewerEndpoint::hideableDevices(),
+    'TOOL_HIDDEN_DEVICES' => DiskViewerEndpoint::hideableDevices(true),
+];
+$dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
+    $dvHideable = $dvHideableBy[$field] ?? [];
     $hiddenSet = [];
     foreach (preg_split('/\s+/', trim((string)$hiddenRaw)) as $id) { if ($id !== '') $hiddenSet[$id] = true; }
     $present = 0;
@@ -540,19 +462,38 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
           <?php
 
             $sevMode = (string)($cfg['SPACE_SEVERITY_MODE'] ?? 'inherit');
-            if (!in_array($sevMode, ['inherit', 'custom', 'disabled'], true)) {
+            if (!in_array($sevMode, $rules['SPACE_SEVERITY_MODE'], true)) {
                 $sevMode = 'inherit';
             }
           ?>
           <select name="SPACE_SEVERITY_MODE" id="dvSpaceSeverityMode" class="dv-select">
             <option value="inherit"  <?= $sevMode === 'inherit'  ? 'selected' : '' ?>>Inherit from Unraid (default)</option>
-            <option value="custom"   <?= $sevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds</option>
+            <option value="custom"   <?= $sevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds (%)</option>
+            <option value="free"     <?= $sevMode === 'free'     ? 'selected' : '' ?>>Custom free space (GB)</option>
             <option value="disabled" <?= $sevMode === 'disabled' ? 'selected' : '' ?>>Disabled</option>
           </select>
-          <span class="dv-r-desc">Inherit uses Unraid's Display Settings warning and critical percentages. Custom lets you set your own. Disabled turns the colour shift off entirely (useful for Fill-Up allocation where drives sit at 100% by design).</span>
+          <span class="dv-r-desc">Inherit uses Unraid's Disk Settings warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.</span>
         </div>
       </div>
-      <div class="dv-r" data-dv-show-when="custom">
+      <div class="dv-r" data-dv-show-when="free"<?= $sevMode === 'free' ? '' : ' hidden' ?>>
+        <div class="dv-r-label">Warning below (GB free)</div>
+        <div class="dv-r-field">
+          <input type="number" name="SPACE_WARNING_GB" min="2" max="99999" step="1"
+                 value="<?= htmlspecialchars((string)($cfg['SPACE_WARNING_GB'] ?? '150'), ENT_QUOTES) ?>"
+                 class="dv-input dv-input--num" id="dvSpaceWarnGb">
+          <span class="dv-r-desc">Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.</span>
+        </div>
+      </div>
+      <div class="dv-r" data-dv-show-when="free"<?= $sevMode === 'free' ? '' : ' hidden' ?>>
+        <div class="dv-r-label">Critical below (GB free)</div>
+        <div class="dv-r-field">
+          <input type="number" name="SPACE_CRITICAL_GB" min="1" max="99998" step="1"
+                 value="<?= htmlspecialchars((string)($cfg['SPACE_CRITICAL_GB'] ?? '75'), ENT_QUOTES) ?>"
+                 class="dv-input dv-input--num" id="dvSpaceCritGb">
+          <span class="dv-r-desc">Free space below which an array disk turns red. Must be lower than the warning value.</span>
+        </div>
+      </div>
+      <div class="dv-r" data-dv-show-when="custom"<?= $sevMode === 'free' ? ' hidden' : '' ?>>
         <div class="dv-r-label">Custom warning percentage</div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_WARNING_PCT" min="1" max="99" step="1"
@@ -561,7 +502,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
           <span class="dv-r-desc">Percentage used at which a disk's % column turns amber. Must be lower than the critical value.</span>
         </div>
       </div>
-      <div class="dv-r" data-dv-show-when="custom">
+      <div class="dv-r" data-dv-show-when="custom"<?= $sevMode === 'free' ? ' hidden' : '' ?>>
         <div class="dv-r-label">Custom critical percentage</div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_CRITICAL_PCT" min="2" max="100" step="1"
@@ -699,18 +640,18 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
             <span class="dv-r-desc dv-r-desc--warn">
               <i class="fa <?= $widget_active ? 'fa-lock' : 'fa-unlock' ?>" aria-hidden="true"></i>
               <?= $widget_active
-                  ? 'The header indicator is managed by the dashboard widget. <b>These options unlock here only if the widget is not in use</b>'
-                  : 'The dashboard widget is not active, so <b>these header indicator options are managed here</b>' ?>
+                  ? 'The header indicator is managed by the dashboard widget. <b>These options unlock here only if the widget is closed on the Dashboard</b>'
+                  : 'The dashboard widget is closed, so <b>these header indicator options are managed here</b>' ?>
             </span>
           </div>
-          <div class="dv-r">
+          <div class="dv-r"<?= $headerLock ?>>
             <div class="dv-r-label">Header indicator</div>
             <div class="dv-r-field">
               <?= $toggle('TOOL_HEADER_SHOW_BADGE', $cfg['TOOL_HEADER_SHOW_BADGE'], '1') ?>
               <span class="dv-r-desc">Show a status icon in the Unraid header summarising disk temperature, SMART health, used space and disk errors</span>
             </div>
           </div>
-          <div class="dv-r">
+          <div class="dv-r"<?= $headerLock ?>>
             <div class="dv-r-label">Click action</div>
             <div class="dv-r-field">
               <select name="TOOL_HEADER_CLICK_ACTION" class="dv-select">
@@ -775,17 +716,36 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
           <div class="dv-r-field">
             <?php
               $toolSevMode = (string)($cfg['TOOL_SPACE_SEVERITY_MODE'] ?? 'inherit');
-              if (!in_array($toolSevMode, ['inherit', 'custom', 'disabled'], true)) $toolSevMode = 'inherit';
+              if (!in_array($toolSevMode, $rules['SPACE_SEVERITY_MODE'], true)) $toolSevMode = 'inherit';
             ?>
             <select name="TOOL_SPACE_SEVERITY_MODE" id="dvtSpaceSeverityMode" class="dv-select">
               <option value="inherit"  <?= $toolSevMode === 'inherit'  ? 'selected' : '' ?>>Inherit from Unraid (default)</option>
-              <option value="custom"   <?= $toolSevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds</option>
+              <option value="custom"   <?= $toolSevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds (%)</option>
+              <option value="free"     <?= $toolSevMode === 'free'     ? 'selected' : '' ?>>Custom free space (GB)</option>
               <option value="disabled" <?= $toolSevMode === 'disabled' ? 'selected' : '' ?>>Disabled</option>
             </select>
-            <span class="dv-r-desc">Inherit uses Unraid's warning and critical percentages. Custom lets you set your own. Disabled turns the colour shift off entirely.</span>
+            <span class="dv-r-desc">Inherit uses Unraid's warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.</span>
           </div>
         </div>
-        <div class="dv-r" data-dvt-show-when="custom">
+        <div class="dv-r" data-dvt-show-when="free"<?= $toolSevMode === 'free' ? '' : ' hidden' ?>>
+          <div class="dv-r-label">Warning below (GB free)</div>
+          <div class="dv-r-field">
+            <input type="number" name="TOOL_SPACE_WARNING_GB" min="2" max="99999" step="1"
+                   value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_WARNING_GB'] ?? '150'), ENT_QUOTES) ?>"
+                   class="dv-input dv-input--num" id="dvtSpaceWarnGb">
+            <span class="dv-r-desc">Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.</span>
+          </div>
+        </div>
+        <div class="dv-r" data-dvt-show-when="free"<?= $toolSevMode === 'free' ? '' : ' hidden' ?>>
+          <div class="dv-r-label">Critical below (GB free)</div>
+          <div class="dv-r-field">
+            <input type="number" name="TOOL_SPACE_CRITICAL_GB" min="1" max="99998" step="1"
+                   value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_CRITICAL_GB'] ?? '75'), ENT_QUOTES) ?>"
+                   class="dv-input dv-input--num" id="dvtSpaceCritGb">
+            <span class="dv-r-desc">Free space below which an array disk turns red. Must be lower than the warning value.</span>
+          </div>
+        </div>
+        <div class="dv-r" data-dvt-show-when="custom"<?= $toolSevMode === 'free' ? ' hidden' : '' ?>>
           <div class="dv-r-label">Custom warning percentage</div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_WARNING_PCT" min="1" max="99" step="1"
@@ -794,7 +754,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
             <span class="dv-r-desc">Percentage used at which a disk's % column turns amber. Must be lower than the critical value.</span>
           </div>
         </div>
-        <div class="dv-r" data-dvt-show-when="custom">
+        <div class="dv-r" data-dvt-show-when="custom"<?= $toolSevMode === 'free' ? ' hidden' : '' ?>>
           <div class="dv-r-label">Custom critical percentage</div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_CRITICAL_PCT" min="2" max="100" step="1"
@@ -829,7 +789,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
     <button type="button" id="dvResetBtn" class="dv-action-btn dv-action-btn--reset" title="Reset to defaults">
       <i class="fa fa-undo" aria-hidden="true"></i> Reset to Defaults
     </button>
-    <button type="button" class="dv-action-btn dv-action-btn--done" onclick="done()" title="Return to dashboard">
+    <button type="button" class="dv-action-btn dv-action-btn--done" onclick="done()" title="Return to Settings">
       <i class="fa fa-arrow-left" aria-hidden="true"></i> Done
     </button>
   </div>
@@ -842,35 +802,15 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideable) {
        class="dv-footer-link"
        target="_blank" rel="noopener">Support</a>
     <span class="dv-footer-sep" aria-hidden="true"></span>
+    <a href="https://github.com/Lazaros-Chalkidis/unraid-diskviewer/blob/main/GUIDE.md"
+       class="dv-footer-link"
+       target="_blank" rel="noopener">Guide</a>
+    <span class="dv-footer-sep" aria-hidden="true"></span>
     <a href="#" id="dvCreditsLink" class="dv-footer-link">Credits</a>
   </div>
-  <span class="dv-version-badge">v<?= htmlspecialchars((string)$plugin_version, ENT_QUOTES) ?></span>
+  <span class="dv-version-badge">v<?= htmlspecialchars($plugin_version, ENT_QUOTES) ?></span>
 </div>
 
-<?php
-$_dvPluginVer = '';
-
-$_dvVersionFile = '/usr/local/emhttp/plugins/diskviewer/VERSION';
-if (is_readable($_dvVersionFile)) {
-    $_dvRead = trim((string)@file_get_contents($_dvVersionFile));
-    if ($_dvRead !== '') {
-        $_dvPluginVer = $_dvRead;
-    }
-}
-
-if ($_dvPluginVer === '') {
-    $_dvPkgs = @glob('/var/log/packages/diskviewer-*');
-    if (is_array($_dvPkgs) && !empty($_dvPkgs)) {
-        usort($_dvPkgs, function($a, $b) {
-            return @filemtime($b) - @filemtime($a);
-        });
-        $_dvBase = basename($_dvPkgs[0]);
-        if (preg_match('/^diskviewer-([^-]+(?:-[^-]+)?)/', $_dvBase, $_dvM)) {
-            $_dvPluginVer = $_dvM[1];
-        }
-    }
-}
-?>
 <div id="dvCreditsModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.72);align-items:center;justify-content:center;">
   <div class="dv-credits-modal-box dv-credits-modal-v2">
     <div class="dv-credits-grid">
@@ -902,8 +842,8 @@ if ($_dvPluginVer === '') {
     </div>
     <div class="dv-credits-footer">
       <div class="dv-credits-footer-left">
-        <?php if ($_dvPluginVer !== ''): ?>
-          <span class="dv-credits-version">v<?= htmlspecialchars($_dvPluginVer, ENT_QUOTES) ?></span>
+        <?php if ($plugin_version !== 'dev'): ?>
+          <span class="dv-credits-version">v<?= htmlspecialchars($plugin_version, ENT_QUOTES) ?></span>
         <?php endif; ?>
         <span class="dv-credits-copy">Copyright &copy; 2026 Disk Viewer - Lazaros Chalkidis</span>
       </div>
@@ -921,7 +861,7 @@ if ($_dvPluginVer === '') {
           <polyline points="5 12 10 17 19 8"></polyline>
         </svg>
       </div>
-      <div id="dvNoticeTitle" style="font-size:1.2em;font-weight:700;color:#fff;margin-bottom:0.6rem;">Notice</div>
+      <div id="dvNoticeTitle" style="font-size:1.2em;font-weight:700;margin-bottom:0.6rem;">Notice</div>
       <div id="dvNoticeBody" style="font-size:0.95em;line-height:1.55;opacity:0.75;"></div>
     </div>
     <div class="dv-credits-footer" style="justify-content:center;">
@@ -932,6 +872,7 @@ if ($_dvPluginVer === '') {
 
 </form>
 
+<script src="/plugins/diskviewer/js/diskviewer-theme.js?v=<?= (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-theme.js') ?>"></script>
 <script>
 (function(){
     'use strict';
@@ -982,74 +923,40 @@ if ($_dvPluginVer === '') {
 
     var form     = document.querySelector('form[name="diskviewer_settings"]');
     var applyBtn = document.getElementById('dvApplyBtn');
+    if (window.diskviewerFixTheme) window.diskviewerFixTheme(form, 'dv-light');
     if (form && applyBtn) {
-        form.addEventListener('submit', function(){
-
+        form.addEventListener('submit', function(ev){
+            var tool  = (document.getElementById('dvActiveTab') || {}).value === 'tool';
+            var panel = document.getElementById(tool ? 'dvToolTabPanel' : 'dvWidgetTabPanel');
+            [['ACTIVITY_WARN_PCT', 'ACTIVITY_CRIT_PCT'], ['SPACE_WARNING_PCT', 'SPACE_CRITICAL_PCT'], ['SPACE_WARNING_GB', 'SPACE_CRITICAL_GB', 'lower']].forEach(function(pair){
+                var warn = form.elements[(tool ? 'TOOL_' : '') + pair[0]];
+                var crit = form.elements[(tool ? 'TOOL_' : '') + pair[1]];
+                var side = pair[2] || 'higher';
+                if (warn && crit) crit.setCustomValidity((side === 'lower' ? +crit.value < +warn.value : +crit.value > +warn.value) ? '' : 'Must be ' + side + ' than the warning value');
+            });
+            var bad = panel && panel.querySelector(':invalid');
+            if (bad) {
+                ev.preventDefault();
+                var sec = bad.closest('.dv-sec');
+                if (sec) sec.classList.remove('closed');
+                bad.reportValidity();
+                return;
+            }
             setTimeout(function(){
                 applyBtn.disabled  = true;
-                applyBtn.innerHTML = '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Saving\u2026';  // defer so the normal form POST still fires before we disable the button
+                applyBtn.innerHTML = '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Saving\u2026';
             }, 0);
         });
     }
 
-    var DV_DEFAULTS = {
-        REFRESH_ENABLED:      '1',
-        REFRESH_INTERVAL:     '20',
-        DRAG_STEP_ROWS:       '1',
-        ENABLE_SPIN_BUTTON:   '1',
-        SHOW_ARRAY:           '1',
-        SHOW_CACHE:           '1',
-        SHOW_POOLS:           '1',
-        SHOW_UNASSIGNED:      '0',
-        HEADER_SHOW_BADGE:    '1',
-        HEADER_CLICK_ACTION:  'main',
-        POOL_HIGHLIGHT_USED:  '0',
-        SHOW_FS_BADGE:        '1',
-        SHOW_DECIMAL_PCT:     '1',
-        SHOW_USED_COLUMN:     '1',
-        SHOW_ACTIVITY:        '1',
-        ACTIVITY_WARN_PCT:    '95',
-        ACTIVITY_CRIT_PCT:    '98',
-        SHOW_ID_TOOLTIP:      '1',
-        SHOW_MISSING_DISKS:   '1',
-        SHOW_BOOT_DEVICE:     '0',
-        SHOW_SECTION_INDICATORS: '1',
-        FONT_SIZE:            'default',
-        SPACE_SEVERITY_MODE:  'inherit',
-        SPACE_WARNING_PCT:    '70',
-        SPACE_CRITICAL_PCT:   '90',
-        TOOL_REFRESH_ENABLED:      '1',
-        TOOL_REFRESH_INTERVAL:     '10',
-        TOOL_ENABLE_SPIN_BUTTON:   '1',
-        TOOL_SHOW_ARRAY:           '1',
-        TOOL_SHOW_CACHE:           '1',
-        TOOL_SHOW_POOLS:           '1',
-        TOOL_SHOW_UNASSIGNED:      '0',
-        TOOL_HEADER_SHOW_BADGE:    '1',
-        TOOL_HEADER_CLICK_ACTION:  'main',
-        TOOL_SHOW_DECIMAL_PCT:     '1',
-        TOOL_SHOW_USED_COLUMN:     '1',
-        TOOL_SHOW_ACTIVITY:        '1',
-        TOOL_ACTIVITY_WARN_PCT:    '95',
-        TOOL_ACTIVITY_CRIT_PCT:    '98',
-        TOOL_SHOW_ID_TOOLTIP:      '1',
-        TOOL_SHOW_MISSING_DISKS:   '1',
-        TOOL_SHOW_BOOT_DEVICE:     '0',
-        TOOL_SHOW_SECTION_INDICATORS: '1',
-        TOOL_FONT_SIZE:            'default',
-        TOOL_SPACE_SEVERITY_MODE:  'inherit',
-        TOOL_SPACE_WARNING_PCT:    '70',
-        TOOL_SPACE_CRITICAL_PCT:   '90'
-    };
+    var DV_DEFAULTS = <?= DiskViewerEndpoint::json($def, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
     function resetDefaults(){
         if (!form) return;
 
         var activeTab = (document.getElementById('dvActiveTab') || {}).value || 'widget';
         var isTool = (activeTab === 'tool');
-        // reset only touches fields belonging to the tab you're on (widget keys vs TOOL_ keys)
         function inActiveTab(key){
-            if (key === 'DV_ACTIVE_TAB') return false;
             var keyIsTool = key.indexOf('TOOL_') === 0;
             return isTool ? keyIsTool : !keyIsTool;
         }
@@ -1086,61 +993,39 @@ if ($_dvPluginVer === '') {
             if (visCount) visCount.textContent = '0';
         });
 
-        if (typeof dvUpdateSpaceSeverityRows === 'function') {
-            dvUpdateSpaceSeverityRows();
-        }
-        if (typeof dvtUpdateSpaceSeverityRows === 'function') {
-            dvtUpdateSpaceSeverityRows();
-        }
+        dvUpdateSpaceSeverityRows();
+        dvtUpdateSpaceSeverityRows();
         dvShowNotice(
             (isTool ? 'Tool settings reset' : 'Widget settings reset'),
             'The ' + (isTool ? 'Tool' : 'Widget') + ' settings have been restored to their '
               + 'default values. Click '
-              + '<span style="color:#f47d42;font-weight:600;">Apply</span> to save.'
+              + '<span style="color:var(--dv-accent-text);font-weight:600;">Apply</span> to save.'
         );
     }
 
     var resetBtn = document.getElementById('dvResetBtn');
     if (resetBtn) resetBtn.addEventListener('click', resetDefaults);
 
-    var dvSpaceModeSel = document.getElementById('dvSpaceSeverityMode');
-    var dvSpaceWarnIn  = document.getElementById('dvSpaceWarn');
-    var dvSpaceCritIn  = document.getElementById('dvSpaceCrit');
-    function dvUpdateSpaceSeverityRows(){
-        if (!dvSpaceModeSel) return;
-        var active = (dvSpaceModeSel.value === 'custom');
-        [dvSpaceWarnIn, dvSpaceCritIn].forEach(function(el){
-            if (!el) return;
-            el.disabled = !active;
-
-            var row = el.closest('.dv-r');
-            if (row) row.style.opacity = active ? '' : '0.5';
-        });
+    function dvSpaceSeverityRows(selId, attr){
+        var sel  = document.getElementById(selId);
+        var rows = document.querySelectorAll('[' + attr + ']');
+        function update(){
+            if (!sel) return;
+            rows.forEach(function(row){
+                var own = row.getAttribute(attr);
+                var el  = row.querySelector('input');
+                row.hidden = (own === 'free') !== (sel.value === 'free');
+                row.style.opacity = own === sel.value ? '' : '0.5';
+                if (el) el.disabled = own !== sel.value;
+            });
+        }
+        if (sel) sel.addEventListener('change', update);
+        update();
+        return update;
     }
-    if (dvSpaceModeSel) {
-        dvSpaceModeSel.addEventListener('change', dvUpdateSpaceSeverityRows);
-        dvUpdateSpaceSeverityRows();
-    }
-
-    window.dvUpdateSpaceSeverityRows = dvUpdateSpaceSeverityRows;
-
-    var dvtSpaceModeSel = document.getElementById('dvtSpaceSeverityMode');
-    var dvtSpaceWarnIn  = document.getElementById('dvtSpaceWarn');
-    var dvtSpaceCritIn  = document.getElementById('dvtSpaceCrit');
-    function dvtUpdateSpaceSeverityRows(){
-        if (!dvtSpaceModeSel) return;
-        var active = (dvtSpaceModeSel.value === 'custom');
-        [dvtSpaceWarnIn, dvtSpaceCritIn].forEach(function(el){
-            if (!el) return;
-            el.disabled = !active;
-            var row = el.closest('.dv-r');
-            if (row) row.style.opacity = active ? '' : '0.5';
-        });
-    }
-    if (dvtSpaceModeSel) {
-        dvtSpaceModeSel.addEventListener('change', dvtUpdateSpaceSeverityRows);
-        dvtUpdateSpaceSeverityRows();
-    }
+    var dvUpdateSpaceSeverityRows  = dvSpaceSeverityRows('dvSpaceSeverityMode',  'data-dv-show-when');
+    var dvtUpdateSpaceSeverityRows = dvSpaceSeverityRows('dvtSpaceSeverityMode', 'data-dvt-show-when');
+    window.dvUpdateSpaceSeverityRows  = dvUpdateSpaceSeverityRows;
     window.dvtUpdateSpaceSeverityRows = dvtUpdateSpaceSeverityRows;
 
     function dvShowNotice(title, bodyHtml){
@@ -1193,7 +1078,6 @@ if ($_dvPluginVer === '') {
         });
     }
 
-    // device visibility: each tab has its own list, kept in step with its toggles, with a rescan that does not reload the page
     (function(){
         var blocks = document.querySelectorAll('.dv-vis-block');
         if (!blocks.length) return;
@@ -1219,7 +1103,6 @@ if ($_dvPluginVer === '') {
                     if (!cb.checked) { hidden.push(id); offCount++; if (row) row.classList.add('is-hidden'); }
                     else if (row) { row.classList.remove('is-hidden'); }
                 });
-                // keep previously-hidden ids whose device is not currently present, so a disconnected device stays hidden
                 (input.value || '').split(/\s+/).forEach(function(id){ if (id && !shown[id]) hidden.push(id); });
                 input.value = hidden.join(' ');
                 if (countEl) countEl.textContent = String(offCount);
@@ -1272,7 +1155,8 @@ if ($_dvPluginVer === '') {
             function rescan(){
                 if (rescanBtn) { rescanBtn.disabled = true; rescanBtn.classList.add('is-busy'); }
                 var x = new XMLHttpRequest();
-                x.open('GET', '/plugins/diskviewer/include/diskviewer_api.php?action=hideable&t=' + Date.now());
+                var tool = block.getAttribute('data-field') === 'TOOL_HIDDEN_DEVICES' ? '&tool=1' : '';
+                x.open('GET', '/plugins/diskviewer/include/diskviewer_api.php?action=hideable' + tool + '&t=' + Date.now());
                 x.onreadystatechange = function(){
                     if (x.readyState !== 4) return;
                     if (rescanBtn) { rescanBtn.disabled = false; rescanBtn.classList.remove('is-busy'); }

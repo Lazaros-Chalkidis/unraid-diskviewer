@@ -7,44 +7,21 @@
 (function () {
     'use strict';
 
-    var _cfg   = window.diskviewerToolConfig || {};
-    var _token = _cfg.dvToken || '';
+    var _cfg = window.diskviewerToolConfig || {};
+    var API  = '/plugins/diskviewer/include/diskviewer_api.php';
 
-    // prefer the token the page injected, fall back to the global unraid sets
-    var _csrf = _cfg.csrfToken || window.csrf_token || '';
-    function csrfToken() { return _csrf || _cfg.csrfToken || window.csrf_token || ''; }
-
-    // spin sender. server validates against var.ini's token; on rejection retry once with the exact token it returns
-    function spinRequest(name, dir, forceToken) {
-        var token = (forceToken != null) ? forceToken : csrfToken();
-        var body = 'name=' + encodeURIComponent(name) + '&direction=' + encodeURIComponent(dir)
-                 + '&csrf_token=' + encodeURIComponent(token)
-                 + '&dv_csrf=' + encodeURIComponent(token);
-        return fetch(API + '?action=spin', {
+    function spinRequest(name, dir) {
+        var token = encodeURIComponent(_cfg.csrfToken || window.csrf_token || '');
+        return fetch(API + '?action=spin&tool=1', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
-            body: body
-        }).then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (r) {
-            if (r && !r.ok && forceToken == null && r.error && r.error.indexOf('csrf') !== -1 && r.csrf) {
-                _csrf = r.csrf;
-                return spinRequest(name, dir, r.csrf);
-            }
-            return r;
-        });
-    }
-
-    var API = '/plugins/diskviewer/include/diskviewer_api.php';
-
-    function apiUrl(action, extra) {
-        var url = API + '?action=' + encodeURIComponent(action)
-                + '&_dvt=' + encodeURIComponent(_token);
-        if (extra) url += '&' + extra;
-        return url;
+            body: 'name=' + encodeURIComponent(name) + '&direction=' + encodeURIComponent(dir) + '&csrf_token=' + token + '&dv_csrf=' + token
+        }).then(function (r) { return r.json().catch(function () { return {}; }); });
     }
 
     function fetchJson(action, extra) {
-        return fetch(apiUrl(action, extra), {
+        return fetch(API + '?action=' + encodeURIComponent(action) + (extra ? '&' + extra : ''), {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin'
         }).then(function (r) {
@@ -53,13 +30,6 @@
         });
     }
 
-    var TAB_MAP = {
-        dvtTabOverview: 'dvtPanelOverview',
-        dvtTabDisks:    'dvtPanelDisks'
-    };
-    var _activeTab     = 'dvtTabOverview';
-    var _overviewLoaded = false;
-    var _disksLoaded    = false;
     var _lastUnit      = 'C';
     var _enableSpin    = false;
     var _showUsedBytes = false;
@@ -79,52 +49,12 @@
     var ARROW_UP   = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 14l5-5 5 5z"/></svg>';
     var ARROW_DOWN = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
 
-    // the glyph filled a fraction of 24x24, so it rendered tiny at 11px
     var SPD_UP   = '<svg width="11" height="11" viewBox="0 0 14 9" fill="currentColor" aria-hidden="true"><path d="M2 7l5-5 5 5z"/></svg>';
     var SPD_DOWN = '<svg width="11" height="11" viewBox="0 0 14 9" fill="currentColor" aria-hidden="true"><path d="M2 2l5 5 5-5z"/></svg>';
 
     var THUMB_SVG  = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73V10z"/></svg>';
     var GEAR_SVG   = '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 01-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 01.872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 012.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 012.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 01.872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 01-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 01-2.105-.872l-.1-.34zM8 10.93a2.929 2.929 0 110-5.858 2.929 2.929 0 010 5.858z"/></svg>';
 
-    function switchTab(tabId) {
-        if (_activeTab === tabId) return;
-        _activeTab = tabId;
-
-        var tabs = document.querySelectorAll('.dvt-tab');
-        for (var i = 0; i < tabs.length; i++) {
-            tabs[i].classList.toggle('active', tabs[i].id === tabId);
-        }
-
-        var panelIds = Object.keys(TAB_MAP);
-        for (var j = 0; j < panelIds.length; j++) {
-            var panel = document.getElementById(TAB_MAP[panelIds[j]]);
-            if (panel) panel.style.display = (panelIds[j] === tabId) ? 'block' : 'none';
-        }
-
-        if (tabId === 'dvtTabDisks' && !_disksLoaded) {
-            _disksLoaded = true;
-            loadDisksTab();
-        }
-
-        syncFixedThead();
-    }
-
-    function wireTabs() {
-        var tabs = document.querySelectorAll('.dvt-tab');
-        for (var i = 0; i < tabs.length; i++) {
-            (function (tab) {
-                tab.addEventListener('click', function () { switchTab(tab.id); });
-                tab.addEventListener('keydown', function (e) {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        switchTab(tab.id);
-                    }
-                });
-            })(tabs[i]);
-        }
-    }
-
-    // decimal units, kept identical to the widget's formatBytes
     function formatBytes(bytes, precision, alwaysTwo) {
         if (!bytes || bytes <= 0) return '0 B';
         if (precision === undefined) precision = 1;
@@ -146,6 +76,21 @@
         return str + ' ' + units[i];
     }
 
+    function formatSize(bytes){
+        if (!bytes || bytes <= 0) return '0 B';
+        var units = ['B','KB','MB','GB','TB','PB'];
+        var i = Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1);
+        var val = bytes / Math.pow(1000, i);
+        var str = String(+val.toFixed(i >= 4 ? Math.max(0, 3 - String(Math.floor(val)).length) : 0));
+        if (str === '1000' && i < units.length - 1) { str = '1'; i++; }
+        return str + ' ' + units[i];
+    }
+
+    function sizeCell(bytes){
+        var shown = formatSize(bytes), exact = formatBytes(bytes);
+        return exact === shown ? esc(shown) : '<span title="' + esc(exact) + '">' + esc(shown) + '</span>';
+    }
+
     function diskIdent(tile){
         if (!tile || tile.is_summary || !_showIdTooltip || tile.not_installed) return '';
         var id  = (tile.ident_id || '').toString().trim();
@@ -161,10 +106,6 @@
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function setText(id, txt) {
-        var el = document.getElementById(id);
-        if (el) el.textContent = txt;
-    }
     function setHtml(id, html) {
         var el = document.getElementById(id);
         if (el) el.innerHTML = html;
@@ -187,7 +128,6 @@
     var THERMO_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3-9a1 1 0 0 1 1 1v3h-2V5a1 1 0 0 1 1-1z"/></svg>';
     var GAUGE_SVG  = '<svg width="11" height="11" viewBox="3.5 2 17 17" fill="currentColor" aria-hidden="true"><path d="M12 4a8 8 0 0 0-8 8 8 8 0 0 0 1.6 4.8l1.6-1.2A6 6 0 0 1 6 12a6 6 0 0 1 12 0 6 6 0 0 1-1.2 3.6l1.6 1.2A8 8 0 0 0 20 12a8 8 0 0 0-8-8zm0 3.5-3 6.5a3.3 3.3 0 0 0 6 0l-3-6.5z"/></svg>';
 
-    // built from model.disk_issues, same source as the widget strip
     var THUMB_DOWN_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23 3h-4v12h4V3zM1 14c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.58-6.59c.37-.36.59-.86.59-1.41V5c0-1.1-.9-2-2-2H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2z"/></svg>';
 
     var STATUS_AXES = [
@@ -200,7 +140,7 @@
     function renderStatusStrip(model) {
         var host = document.getElementById('dvt-status');
         if (!host) return;
-        if (!_showStatusBar) { host.innerHTML = ''; host.hidden = true; return; }
+        if (!_showStatusBar) { host.innerHTML = ''; host._dvtHtml = ''; host.hidden = true; return; }
         host.hidden = false;
 
         var rank   = { ok: 0, warning: 1, critical: 2 };
@@ -237,17 +177,16 @@
                   + ax.icon + '<span class="dvt-status-n">' + n + '</span>'
                   + '<span class="dvt-status-tip dvt-status-tip--' + worst + '">' + tip + '</span></span>';
         }
+        if (host._dvtHtml === html) return;
+        host._dvtHtml = html;
         host.innerHTML = html;
     }
 
     function loadOverview() {
-        if (_overviewLoaded) return;
-        _overviewLoaded = true;
         setHtml('dvt-overview-disks', buildLoading());
         var sub0 = document.getElementById('dvt-subtitle');
         if (sub0) sub0.textContent = '';
         fetchJson('tool_overview').then(function (model) {
-            if (model && model.csrf) _csrf = model.csrf;
             var ov = model.overview || {};
             var cfg = model.cfg || {};
             _lastUnit = ov.temp_unit === 'F' ? 'F' : 'C';
@@ -269,17 +208,7 @@
             setupRefresh(cfg);
             ensureFixedThead();
             startSpeedPolling();
-            var sub = document.getElementById('dvt-subtitle');
-            if (sub) {
-                var totalDev   = ov.device_count || 0;
-                var missingDev = ov.missing_count || 0;
-                if (missingDev > 0) {
-                    sub.innerHTML = 'Total ' + totalDev + ' Devices '
-                                  + '<span class="dvt-sub-missing">- ' + missingDev + ' Not installed</span>';
-                } else {
-                    sub.textContent = 'Total ' + totalDev + ' Devices';
-                }
-            }
+            renderSubtitle(ov);
         }).catch(function (err) {
             var sub = document.getElementById('dvt-subtitle');
             if (sub) sub.textContent = 'Failed to load';
@@ -287,16 +216,55 @@
         });
     }
 
-    // silent table update: no loading skeleton, no scroll reset. used by the timer and after a spin
+    function renderSubtitle(ov) {
+        var sub = document.getElementById('dvt-subtitle');
+        if (!sub) return;
+        var totalDev   = +ov.device_count || 0;
+        var missingDev = +ov.missing_count || 0;
+        if (missingDev > 0) {
+            sub.innerHTML = 'Total ' + totalDev + ' Devices '
+                          + '<span class="dvt-sub-missing">- ' + missingDev + ' Not installed</span>';
+        } else {
+            sub.textContent = 'Total ' + totalDev + ' Devices';
+        }
+    }
+
+    var _overviewBusy = false, _overviewAgain = false;
+    var _overviewFailed = false, _speedFails = 0, _lastGood = Date.now();
+
+    function showStale() {
+        var sub = document.getElementById('dvt-subtitle');
+        if (!sub) return;
+        var el = document.getElementById('dvt-stale');
+        if (!el) {
+            el = document.createElement('span');
+            el.id = 'dvt-stale';
+            el.className = 'dvt-sub-stale';
+            sub.insertAdjacentElement('afterend', el);
+        }
+        var stale = _overviewFailed || _speedFails >= 3;
+        el.hidden = !stale;
+        if (stale) el.textContent = ' - No response since ' + new Date(_lastGood).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
     function refreshOverviewQuiet() {
+        if (_overviewBusy) { _overviewAgain = true; return; }
+        _overviewBusy = true;
         fetchJson('tool_overview').then(function (model) {
-            if (model && model.csrf) _csrf = model.csrf;
             var ov = model.overview || {};
             _lastUnit = ov.temp_unit === 'F' ? 'F' : 'C';
+            renderStatusStrip(model);
+            renderSubtitle(ov);
             renderOverviewDisks(model.sections || []);
             wireSpin();
             ensureFixedThead();
-        }).catch(function () {});
+            _overviewFailed = false;
+            _lastGood = Date.now();
+        }).catch(function () { _overviewFailed = true; }).then(function () {
+            showStale();
+            _overviewBusy = false;
+            if (_overviewAgain) { _overviewAgain = false; refreshOverviewQuiet(); }
+        });
     }
 
     function applyFontSize(cfg) {
@@ -314,7 +282,8 @@
         var ms = Math.max(5000, parseInt(cfg.refresh_interval, 10) || 10000);
         _refreshTimer = setInterval(function () {
 
-            if (_activeTab !== 'dvtTabOverview') return;
+            if (_overviewBusy) return;
+            if (document.hidden) { _missedRefresh = true; return; }
             refreshOverviewQuiet();
         }, ms);
     }
@@ -384,7 +353,7 @@
             if (!tiles.length) continue;
             var secId = sec.id || '';
 
-            var zebra = (secId === 'cache' || secId === 'pools');
+            var zebra = (secId === 'pools' || secId === 'unassigned');
 
             var actions = '';
             if (_enableSpin && secId === 'pools') {
@@ -420,7 +389,6 @@
         }
         html += '</tbody></table></div>';
 
-        // keep the horizontal scroll position across a re-render
         var prevLeft = 0;
         var oldScroller = document.querySelector('#dvt-overview-disks .dvt-tbl-scroll');
         if (oldScroller) prevLeft = oldScroller.scrollLeft || 0;
@@ -450,15 +418,8 @@
             var tiles = sections[s].tiles || [];
             for (var t = 0; t < tiles.length; t++) {
                 var d = tiles[t];
-                var rawT = d.temp;
-                if (rawT && rawT !== '*' && rawT !== '-') {
-                    var n = parseInt(rawT, 10);
-                    if (!isNaN(n)) {
-                        var tc = +d.temp_critical || 0, tw = +d.temp_warning || 0;
-                        if (tc && n >= tc) bump('temp', 'crit');
-                        else if (tw && n >= tw) bump('temp', 'warn');
-                    }
-                }
+                if (d.temp_sev === 'critical') bump('temp', 'crit');
+                else if (d.temp_sev === 'warning') bump('temp', 'warn');
                 var sm = d.smart || '';
                 if (sm === 'critical') bump('health', 'crit');
                 else if (sm === 'warning') bump('health', 'warn');
@@ -467,7 +428,7 @@
                 if (saw) {
                     bump('realloc', smartSev(saw.realloc, 0, 10));
                     bump('pending', smartSev(saw.pending, 0, 5));
-                    bump('crc',     smartSev(saw.crc, 100, undefined));
+                    bump('crc',     smartSev(saw.crc, d.crc_ack ? undefined : 100, undefined));
                     if (saw.link_ok === false) bump('link', 'warn');
                 }
             }
@@ -480,7 +441,6 @@
     var _fixedBound = false;
 
     var _hdrOffset = null;
-    // find the height of whatever unraid is using as a fixed/sticky header so the cloned thead sits right under it
     function unraidHeaderOffset() {
         if (_hdrOffset !== null) return _hdrOffset;
         var sels = ['#header', '.header', 'header', '#menu'];
@@ -493,7 +453,7 @@
                 if (h > 20 && h < 200) { _hdrOffset = Math.round(h); return _hdrOffset; }
             }
         }
-        return 52;  // sensible default if no fixed header was found
+        return 52;
     }
 
     function ensureFixedThead() {
@@ -536,13 +496,12 @@
         syncFixedThead();
     }
 
-    // floats a clone of the table header once the real one scrolls under the unraid bar
     function syncFixedThead() {
         if (!_fixedWrap || !_fixedTable) return;
         var realTable = document.querySelector('#dvt-overview-disks .dvt-tbl--wide');
         var scroller  = document.querySelector('#dvt-overview-disks .dvt-tbl-scroll');
         var realThead = realTable && realTable.querySelector('thead');
-        if (!realTable || !realThead || !scroller || _activeTab !== 'dvtTabOverview') {
+        if (!realTable || !realThead || !scroller) {
             _fixedWrap.style.display = 'none';
             return;
         }
@@ -559,7 +518,7 @@
         _fixedWrap.style.width    = Math.round(sRect.width) + 'px';
         _fixedWrap.style.zIndex   = '90';
         _fixedTable.style.width = realTable.offsetWidth + 'px';
-        _fixedTable.style.transform = 'translateX(' + (-scroller.scrollLeft) + 'px)';  // keep the clone in sync with horizontal scroll
+        _fixedTable.style.transform = 'translateX(' + (-scroller.scrollLeft) + 'px)';
         _fixedWrap.style.display = 'block';
     }
 
@@ -573,7 +532,7 @@
         if (host) host.addEventListener('scroll', syncFixedThead, { passive: true, capture: true });
     }
 
-    var SPEED_INTERVAL = 2000;  // speeds poll faster than the rest of the page
+    var SPEED_INTERVAL = 2000;
     var _speedTimer = null;
 
     function startSpeedPolling() {
@@ -581,7 +540,6 @@
         _speedTimer = setInterval(pollSpeeds, SPEED_INTERVAL);
     }
 
-    // a disk working in bursts reads zero between samples and the cell would flip to idle and back
     var SPEED_HOLD_MS = 6000;
     var speedHold = {};
 
@@ -590,19 +548,27 @@
         var o   = { spun: spun, bps: bps, dir: dir, act: act, rot: rot };
         if (spun && bps > 0) { speedHold[name] = { until: now + SPEED_HOLD_MS, o: o }; return o; }
         var h = speedHold[name];
-        // spun down is a real change, only a quiet sample waits
         if (h && spun && now < h.until) return h.o;
         if (h) delete speedHold[name];
         return o;
     }
 
+    var _speedBusy = false, _missedRefresh = false;
+
     function pollSpeeds() {
-        if (_activeTab !== 'dvtTabOverview') return;
+        if (_speedBusy || document.hidden) return;
         var host = document.getElementById('dvt-overview-disks');
         if (!host || !host.querySelector('.dvt-tbl__row')) return;
+        if (_missedRefresh) { _missedRefresh = false; refreshOverviewQuiet(); }
+        _speedBusy = true;
         fetchJson('speeds', 'tool=1').then(function (arr) {
-            if (Array.isArray(arr)) applySpeeds(arr, host);
-        }).catch(function () {});
+            if (!Array.isArray(arr)) throw new Error('bad response');
+            applySpeeds(arr, host);
+            _speedFails = 0;
+        }).catch(function () { _speedFails++; }).then(function () {
+            _speedBusy = false;
+            showStale();
+        });
     }
 
     function applySpeeds(arr, host) {
@@ -673,8 +639,6 @@
         return buildSpeed(!!tile.spun, +tile.speed_bps || 0, tile.speed_dir || '');
     }
 
-    // speed column activity: used-style line (speed + util%) with a bar when there is i/o, compact text when idle.
-    // ssd/nvme stay blue, spinners go green/amber/red by threshold.
     function actFillCls(pct, rotational) {
         var rot = String(rotational) === '1';
         return !rot ? 'dvt-act-fill--blue'
@@ -695,7 +659,6 @@
              + '<span class="dvt-act-bar"><span class="dvt-act-fill ' + cls + '" style="width:' + pct + '%"></span></span>'
              + '</span></span>';
     }
-    // poll update: live speed + util in place, toggle compact/used-style by i/o
     function updateActCell(wrap, spun, bps, dir, activity, rotational) {
         var active = spun && bps > 0;
         wrap.classList.toggle('dvt-col-act--idle', !active);
@@ -766,7 +729,6 @@
         var notInstalled = !!tile.not_installed;
         var collapse  = isParity || isMember || !!tile.no_capacity || notInstalled;
         var spun      = !!tile.spun;
-        var sev = tile.severity || 'ok';
 
         var NA   = muted('n/a');
         var SPUN = muted(SLEEP_HTML);
@@ -779,8 +741,11 @@
         var nameCell = '<span class="dvt-name' + (notInstalled ? ' dvt-name--missing' : '') + '"'
                      + (nameTip ? ' data-dvt-ident="' + esc(nameTip) + '"' : '')
                      + '>' + name + '</span>';
-        var size = (tile.size > 0) ? formatBytes(tile.size) : NA;
+        var size = (tile.size > 0) ? sizeCell(tile.size) : NA;
         var free = collapse ? '' : (tile.size > 0 ? formatBytes(tile.free, 1, true) : NA);
+        if (free && tile.by_free && (tile.severity === 'warning' || tile.severity === 'critical')) {
+            free = '<span class="' + (tile.severity === 'critical' ? 'dvt-crit' : 'dvt-warn') + '">' + free + '</span>';
+        }
 
         var usedCell;
         if (collapse) {
@@ -818,17 +783,14 @@
             var n = parseInt(rawT, 10);
             if (!isNaN(n)) {
                 hasTemp = true;
-                var tWarn = +tile.temp_warning || 0, tCrit = +tile.temp_critical || 0;
-                if (tCrit && n >= tCrit) tempCls = ' dvt-crit';
-                else if (tWarn && n >= tWarn) tempCls = ' dvt-warn';
-                // thresholds stay in C, only the shown value converts
+                if (tile.temp_sev === 'critical') tempCls = ' dvt-crit';
+                else if (tile.temp_sev === 'warning') tempCls = ' dvt-warn';
                 var tOut = (_lastUnit === 'F') ? Math.round(9 / 5 * n + 32) : n;
-                tempCell = '<span class="' + tempCls.trim() + '">' + tOut + (_lastUnit === 'F' ? '\u00b0F' : '\u00b0C') + '</span>';
+                tempCell = '<span class="' + tempCls.trim() + '"' + (tile.temp_tip ? ' title="' + esc(tile.temp_tip) + '"' : '') + '>' + tOut + (_lastUnit === 'F' ? '\u00b0F' : '\u00b0C') + '</span>';
             }
         }
         if (!hasTemp) tempCell = metricEmpty();
 
-        // watt on a small line under the temp, keeps the column narrow
         if (_showPower && !isSummary) {
             var pw = +tile.power || 0;
             if (pw > 0) {
@@ -847,8 +809,7 @@
                        + '" title="SMART: ' + esc(smart === 'unknown' ? 'no data' : smart) + '">' + THUMB_SVG + '</span>';
 
         var devName = encodeURIComponent(tile.main_dev || tile.name || '');
-        // gear links to a real device page; summaries are synthetic, so no gear there (matches unraid main)
-        var gearHtml = isSummary ? '' : '<a class="dvt-gear" href="/Main/Device?name=' + devName
+        var gearHtml = isSummary ? '' : '<a class="dvt-gear" href="/Main/' + (tile.page === 'Boot' || tile.page === 'Flash' ? tile.page : 'Device') + '?name=' + devName
                      + '" title="Disk settings" aria-label="Open disk settings">' + GEAR_SVG + '</a>';
 
         var errCount = +tile.errors || 0;
@@ -889,7 +850,6 @@
             verdictCell = metricEmpty();
         }
 
-        // lifetime host writes; drives that don't report it show n/a
         var writtenCell;
         if (sa && sa.written !== null && sa.written !== undefined && sa.written > 0) {
             writtenCell = '<span class="dvt-col-age">' + formatBytes(sa.written) + '</span>';
@@ -897,12 +857,10 @@
             writtenCell = metricEmpty();
         }
 
-        // current link vs max; a drop usually means a bad cable
         var linkCell;
         if (sa && sa.link_cur !== null && sa.link_cur !== undefined && sa.link_cur !== '') {
             var lc = String(sa.link_cur).trim();
             if (/^[\d.]+$/.test(lc)) {
-                // drop a trailing .0, keep .5
                 var sataNum = function (v) { var f = parseFloat(v); return isNaN(f) ? String(v) : String(f); };
                 if (sa.link_ok === false) {
                     linkCell = '<span class="dvt-warn">S ' + esc(sataNum(lc)) + '/' + esc(sataNum(sa.link_max)) + ' Gb/s</span>';
@@ -910,7 +868,6 @@
                     linkCell = '<span class="dvt-ok">S ' + esc(sataNum(lc)) + ' Gb/s</span>';
                 }
             } else {
-                // nvme: shown as-is
                 if (sa.link_ok === false) {
                     linkCell = '<span class="dvt-warn">' + esc(lc.replace(' ', '')) + '/' + esc(String(sa.link_max).replace(' ', '')) + '</span>';
                 } else {
@@ -935,12 +892,13 @@
                 var dd = ('0' + d.getDate()).slice(-2);
                 label = d.getFullYear() + '/' + mm + '/' + dd;
             }
-            return '<span class="dvt-scrub-date">' + esc(label) + '</span>';
+            return '<span class="dvt-scrub-date" title="' + esc(label) + '">' + esc(label) + '</span>';
         }
-        // next-scrub label, rough on purpose (days, then months)
         function relFuture(ts) {
-            var days = Math.ceil((ts - Date.now() / 1000) / 86400);
-            if (days <= 0)  return 'soon';
+            var d = new Date(ts * 1000), now = new Date();
+            if (d <= now) return 'soon';
+            var days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+            if (days === 0) return 'today';
             if (days === 1) return 'tomorrow';
             if (days < 60)  return 'in ' + days + ' days';
             return 'in ' + Math.round(days / 30) + ' mo';
@@ -977,7 +935,7 @@
 
             realloc: smartNum(sa ? sa.realloc : null, 0, 10),
             pending: smartNum(sa ? sa.pending : null, 0, 5),
-            crc:     smartNum(sa ? sa.crc : null, 100, undefined),
+            crc:     smartNum(sa ? sa.crc : null, tile.crc_ack ? undefined : 100, undefined),
             verdict: verdictCell,
             scrub:   scrubCell,
             errors:  errText,
@@ -986,7 +944,6 @@
         };
 
         if (notInstalled) {
-            // the fs pill now sits next to the name, so the label moves to the empty size/free run like the widget
             cells.size = '<span class="dvt-missing-label">NOT INSTALLED or MISSING</span>';
             cells.free = cells.used = '';
             cells.speed = cells.temp = cells.health = '';
@@ -1028,11 +985,13 @@
             if (!name || !dir) return;
             btn.disabled = true;
             btn.classList.add('dvt-bolt--busy');
-            spinRequest(name, dir).then(function () {
-                refreshOverviewQuiet();
-            }).catch(function () {
+            spinRequest(name, dir).catch(function () { return {}; }).then(function (r) {
+                if (r.ok) { refreshOverviewQuiet(); return; }
                 btn.classList.remove('dvt-bolt--busy');
                 btn.disabled = false;
+                showTip(btn, 'crit', '\u26A0 ' + esc('Spin failed: ' + (r.error || 'no response')), 'left');
+                _tipHold = Date.now() + 3000;
+                setTimeout(hideTip, 3000);
             });
         });
     }
@@ -1091,7 +1050,7 @@
         });
     }
 
-    var _tip = null;
+    var _tip = null, _tipHold = 0;
     function ensureTip() {
         if (_tip) return _tip;
         _tip = document.createElement('div');
@@ -1124,6 +1083,7 @@
         if (!host || host._dvtTipWired) return;
         host._dvtTipWired = true;
         host.addEventListener('mouseover', function (ev) {
+            if (Date.now() < _tipHold) return;
             var nameEl = ev.target.closest && ev.target.closest('.dvt-name[data-dvt-ident]');
             if (nameEl) {
                 var ident = nameEl.getAttribute('data-dvt-ident') || '';
@@ -1144,49 +1104,15 @@
             }
         });
         host.addEventListener('mouseout', function (ev) {
+            if (Date.now() < _tipHold) return;
             if (ev.target.closest && (ev.target.closest('button.dvt-bulk-spin') || ev.target.closest('button.dvt-bolt') || ev.target.closest('.dvt-name[data-dvt-ident]'))) hideTip();
         });
 
         window.addEventListener('scroll', hideTip, { passive: true });
     }
 
-    function loadDisksTab() {
-        var sb = document.getElementById('dvt-disks-sidebar');
-        if (sb) sb.innerHTML = '<div style="padding:1rem;color:var(--dvt-text-dim);">Disk list pending</div>';
-    }
-
-    // safety net: confirm light/dark from the actual rendered background and fix the class if the server-side theme was wrong
-    function correctTheme(){
-        try {
-            var root = document.querySelector('.dvt-wrapper');
-            if (!root) return;
-            var el = root.parentElement, rgb = null;
-            while (el) {
-                var m = (getComputedStyle(el).backgroundColor || '').match(/rgba?\(([^)]+)\)/);
-                if (m) {
-                    var p = m[1].split(',');
-                    if ((p.length > 3 ? parseFloat(p[3]) : 1) > 0.1) {
-                        rgb = [parseFloat(p[0]), parseFloat(p[1]), parseFloat(p[2])];
-                        break;
-                    }
-                }
-                el = el.parentElement;
-            }
-            if (!rgb) {
-                var bm = (getComputedStyle(document.body).backgroundColor || '').match(/rgba?\(([^)]+)\)/);
-                if (bm) { var bp = bm[1].split(','); rgb = [parseFloat(bp[0]), parseFloat(bp[1]), parseFloat(bp[2])]; }
-            }
-            if (!rgb) return;
-            var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-            var hasLight = root.classList.contains('dvt-light');
-            if (lum > 0.55 && !hasLight) root.classList.add('dvt-light');
-            else if (lum < 0.45 && hasLight) root.classList.remove('dvt-light');
-        } catch (e) {}
-    }
-
     function boot() {
-        correctTheme();
-        wireTabs();
+        if (window.diskviewerFixTheme) window.diskviewerFixTheme(document.querySelector('.dvt-wrapper'), 'dvt-light');
         loadOverview();
     }
 
@@ -1200,6 +1126,4 @@
         if (_refreshTimer) { clearInterval(_refreshTimer); _refreshTimer = null; }
         if (_speedTimer)   { clearInterval(_speedTimer);   _speedTimer   = null; }
     });
-
-    window.diskviewerTool = { switchTab: switchTab, fetchJson: fetchJson };
 })();

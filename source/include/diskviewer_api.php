@@ -7,10 +7,11 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/diskviewer_owner.php';
+
 final class DiskViewerEndpoint
 {
 
-    private const PLUGIN_NAME        = 'diskviewer';
     private const CFG_FILE           = '/boot/config/plugins/diskviewer/diskviewer.cfg';
     private const DISKS_INI          = '/var/local/emhttp/disks.ini';
 
@@ -19,40 +20,36 @@ final class DiskViewerEndpoint
     private const POOLS_DIR          = '/boot/config/pools';
 
     private const SMART_ONE_FILE     = '/boot/config/smart-one.cfg';
+    private const SMART_ALL_FILE     = '/boot/config/smart-all.cfg';
+    private const SMART_STATE_DIR    = '/var/local/emhttp/smart';
+    private const MONITOR_INI        = '/var/local/emhttp/monitor.ini';
 
     private static bool $toolMode = false;
-    // true only during the tool speed poll: that request computes and stores live activity
     private static bool $activityLive = false;
+    private static bool $light = false;
 
-    private const CACHE_FILE         = '/tmp/diskviewer_cache/state.json';
-    private const HEADER_COUNT_FILE  = '/tmp/diskviewer_cache/header_count';
-    private const HEADER_NAMES_FILE  = '/tmp/diskviewer_cache/header_names';
-    private const HEADER_TEMP_FILE   = '/tmp/diskviewer_cache/header_temp';
-    private const HEADER_TEMP_BLINK_FILE = '/tmp/diskviewer_cache/header_temp_blink';
-    private const HEADER_HEALTH_FILE = '/tmp/diskviewer_cache/header_health';
+    private const CACHE_DIR          = '/tmp/diskviewer_cache';
+    private const HEADER_CACHE_FILE  = '/tmp/diskviewer_cache/header.json';
 
-    private const HEARTBEAT_FILE        = '/tmp/diskviewer_cache/widget_heartbeat';
-    private const WIDGET_HEARTBEAT_TTL  = 172800;
+    private const SPEED_MIN_GAP         = 0.5;
+    private const CMD_CACHE_FILE        = '/tmp/diskviewer_cache/cmd_cache.json';
+    private const POOL_STATUS_TTL       = 30;
 
     private const SMART_ATTRS_CACHE     = '/tmp/diskviewer_cache/smart_attrs.json';
-    // the flash copy seeds the ram cache after a boot, written only on array stop or when a disk is read for the first time
     private const SMART_ATTRS_FLASH     = '/boot/config/plugins/diskviewer/smart_attrs.json';
     private const SMART_ATTRS_TTL       = 3600;
     private const SMART_MISS_TTL        = 900;
-    private const SMART_ATTRS_VER       = 4;  // bump when parseSmartctl changes what it stores, so the cache is rebuilt once
+    private const SMART_ATTRS_VER       = 4;
     private const SCRUB_CACHE           = '/tmp/diskviewer_cache/scrub_status.json';
     private const ACTIVITY_SNAP_FILE    = '/tmp/diskviewer_cache/activity_snap.json';
     private const SCRUB_TTL             = 3600;
     private const SCRUB_SCHED_CACHE     = '/tmp/diskviewer_cache/scrub_sched.json';
     private const SCRUB_SCHED_TTL       = 600;
-    private const HEADER_UTIL_FILE   = '/tmp/diskviewer_cache/header_util';
-    private const HEADER_ERRORS_FILE = '/tmp/diskviewer_cache/header_errors';
-
-    private const HEADER_ISSUES_FILE = '/tmp/diskviewer_cache/header_issues';
+    private const SMART_TYPES           = ['ata', 'nvme', 'sat', 'scsi', '3ware', 'aacraid', 'areca', 'hpt', 'cciss', 'marvell', 'megaraid',
+                                           'usbcypress', 'usbjmicron', 'usbprolific', 'usbsunplus', 'sntasmedia', 'sntjmicron', 'sntrealtek'];
 
     private static array $iniCache = [];
 
-    // one parse per file per request, the same ini gets read from several call paths
     private static function cachedIniRead(string $path, bool $sections = false): array
     {
         $key = $path . ($sections ? '|s' : '|f');
@@ -66,43 +63,28 @@ final class DiskViewerEndpoint
         return self::$iniCache[$key] = (is_array($data) ? $data : []);
     }
 
-    // csrf gate for spin, token comes from unraid's var.ini
+    public static function param(array $src, string $key, string $default = ''): string
+    {
+        $v = $src[$key] ?? $default;
+        return is_string($v) ? $v : '';
+    }
+
+    public static function json($data, int $flags = 0): string
+    {
+        return (string)json_encode($data, $flags | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    }
+
     public static function validateCsrf(): bool
     {
         $expected = self::currentCsrf();
-        if ($expected === '' && isset($GLOBALS['var']['csrf_token'])) {
-            $expected = (string)$GLOBALS['var']['csrf_token'];
-        }
-
-        // no token server-side: fresh install or a setup that delivers it elsewhere. emhttpd auth still gates the session, so let it through
-        if ($expected === '') {
-
-            return true;
-        }
-
-        $sent = '';
-        if (!empty($_POST['dv_csrf'])) {
-            $sent = (string)$_POST['dv_csrf'];  // unraid's gate consumes csrf_token from post and the header; this name survives
-        } elseif (array_key_exists('csrf_token', $_POST)) {
-            $sent = (string)$_POST['csrf_token'];
-        } elseif (!empty($_GET['dv_csrf'])) {
-            $sent = (string)$_GET['dv_csrf'];
-        } elseif (array_key_exists('csrf_token', $_GET)) {
-            $sent = (string)$_GET['csrf_token'];
-        } elseif (isset($_SERVER['HTTP_X_CSRF_TOKEN'])) {
-            $sent = (string)$_SERVER['HTTP_X_CSRF_TOKEN'];
-        }
-
-        if ($sent === '') return false;
-
-        return hash_equals($expected, $sent);
+        $sent     = self::param($_POST, 'dv_csrf');
+        return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $expected !== '' && $sent !== '' && hash_equals($expected, $sent);
     }
 
     private static function atomicWrite(string $path, string $data): bool
     {
         $dir = dirname($path);
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) return false;
-        // widget and tool poll at the same time, a shared .tmp name would let them clobber each other
         $tmp = $path . '.' . getmypid() . '.tmp';
         if (@file_put_contents($tmp, $data) === false) {
             @unlink($tmp);
@@ -116,7 +98,46 @@ final class DiskViewerEndpoint
         return true;
     }
 
-    // token from var.ini. raw scanner first (the normal one chokes on some machine-written values), regex as last resort
+    private static function bin(string $name): string
+    {
+        foreach (['/usr/local/sbin/', '/usr/sbin/', '/sbin/', '/usr/local/bin/', '/usr/bin/', '/bin/'] as $dir) {
+            if (is_executable($dir . $name)) return $dir . $name;
+        }
+        return $name;
+    }
+
+    private static function shell(string $cmd, int $failMask = -1): string
+    {
+        $lines = [];
+        $rc    = 1;
+        @exec($cmd, $lines, $rc);
+        return ($rc & $failMask) === 0 ? implode("\n", $lines) : '';
+    }
+
+    private static function cmdCached(int $ttl, string $cmd): string
+    {
+        static $cache = null;
+        if ($cache === null) {
+            $cache = json_decode((string)@file_get_contents(self::CMD_CACHE_FILE), true);
+            if (!is_array($cache)) $cache = [];
+        }
+        $now = time();
+        $e   = $cache[$cmd] ?? null;
+        if (is_array($e) && isset($e[0], $e[1]) && is_string($e[1])) {
+            $age = $now - (int)$e[0];
+            if (self::$light || ($age >= 0 && $age < ($e[1] === '' ? min($ttl, 60) : $ttl))) return $e[1];
+        }
+        if (self::$light) return '';
+
+        $out = self::shell($cmd);
+        foreach ($cache as $k => $v) {
+            if (!is_array($v) || $now - (int)($v[0] ?? 0) > 86400) unset($cache[$k]);
+        }
+        $cache[$cmd] = [$now, $out];
+        self::atomicWrite(self::CMD_CACHE_FILE, self::json($cache));
+        return $out;
+    }
+
     public static function currentCsrf(): string
     {
         $var = @parse_ini_file(self::VAR_INI, false, INI_SCANNER_RAW);
@@ -130,86 +151,81 @@ final class DiskViewerEndpoint
         return '';
     }
 
+    private static function display(): array
+    {
+        $def = self::cachedIniRead('/usr/local/emhttp/plugins/dynamix/default.cfg', true);
+        $cfg = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
+        return array_replace((array)($def['display'] ?? []), (array)($cfg['display'] ?? []));
+    }
+
+    public static function themeClass(string $prefix): string
+    {
+        $theme = DiskViewerOwner::theme();
+        return $prefix . '-theme-' . $theme . (($theme === 'white' || $theme === 'azure') ? ' ' . $prefix . '-light' : '');
+    }
+
     public static function nativeTempThresholds(): array
     {
-        $cfg = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
-        $d   = $cfg['display'] ?? [];
-        $hot = (int)($d['hot'] ?? 45);
-        $max = (int)($d['max'] ?? 55);
-        if ($hot <= 0 || $hot > 99) $hot = 45;
-        if ($max <= 0 || $max > 99) $max = 55;
-        if ($max <= $hot) $max = $hot + 5;
-        return ['warning' => $hot, 'critical' => $max];
+        $d = self::display();
+        return ['warning' => (int)($d['hot'] ?? 0), 'critical' => (int)($d['max'] ?? 0)];
     }
 
     public static function nativeTempUnit(): string
     {
-        $cfg  = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
-        $unit = strtoupper((string)($cfg['display']['unit'] ?? 'C'));
-        return ($unit === 'F') ? 'F' : 'C';
+        return strtoupper((string)(self::display()['unit'] ?? 'C')) === 'F' ? 'F' : 'C';
     }
 
-    // unraid "Enable NVME power monitoring" toggle (Settings > Disk Settings)
+    private static function fmtTemp(int $c): string
+    {
+        return self::nativeTempUnit() === 'F' ? ((int)round($c * 9 / 5 + 32)) . '°F' : $c . '°C';
+    }
+
     public static function nativeShowPower(): bool
     {
-        $cfg = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
-        return (string)($cfg['display']['power'] ?? '') === '1';
+        return (string)(self::display()['power'] ?? '') === '1';
     }
 
-    // current nvme draw in watts, same method unraid uses: active power state, then its wattage from smartctl
     public static function nvmePower(string $device): float
     {
-        static $cache = [];
         $dev = preg_replace('@^/dev/@', '', trim($device));
         if ($dev === '' || strpos($dev, 'nvme') !== 0 || !preg_match('/^[a-z0-9]+$/', $dev)) return 0.0;
-        if (isset($cache[$dev])) return $cache[$dev];
 
         $devArg = escapeshellarg('/dev/' . $dev);
-        $state = trim((string)@shell_exec('nvme get-feature ' . $devArg . ' -f2 2>/dev/null | grep -Pom1 '
+        $state = trim(self::cmdCached(10, self::bin('nvme') . ' get-feature ' . $devArg . ' -f2 2>/dev/null | ' . self::bin('grep') . ' -Pom1 '
             . escapeshellarg('value:.+\K.$')));
-        if (!preg_match('/^[0-9a-fA-F]$/', $state)) return $cache[$dev] = 0.0;
+        if (!preg_match('/^[0-9a-fA-F]$/', $state)) return 0.0;
 
-        $w = trim((string)@shell_exec('smartctl -c ' . $devArg . ' 2>/dev/null | grep -Pom1 '
+        $w = trim(self::cmdCached(3600, self::bin('smartctl') . ' -c ' . $devArg . ' 2>/dev/null | ' . self::bin('grep') . ' -Pom1 '
             . escapeshellarg('^ *' . $state . ' [+-] +\K[^W]+')));
-        return $cache[$dev] = (is_numeric($w) ? (float)$w : 0.0);
+        return is_numeric($w) ? (float)$w : 0.0;
     }
 
-    // disk %util from /proc/diskstats io_ticks, averaged over the gap since the last sample.
-    // counters live in kernel memory, so reading them never spins up a sleeping disk.
     private static function diskActivity(bool $write = true): array
     {
         $now = microtime(true) * 1000.0;
         $snap = json_decode((string)@file_get_contents(self::ACTIVITY_SNAP_FILE), true);
         $cached = (is_array($snap) && isset($snap['u']) && is_array($snap['u'])) ? $snap['u'] : [];
 
-        // main-refresh path: reuse what the poll last measured, never touch the snapshot
         if (!$write) return $cached;
+
+        $dt = (is_array($snap) && isset($snap['t'], $snap['d']) && is_array($snap['d'])) ? $now - (float)$snap['t'] : -1.0;
+        if ($dt >= 0 && $dt < self::SPEED_MIN_GAP * 1000) return $cached;
 
         $cur = [];
         foreach (@file('/proc/diskstats', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
             $f = preg_split('/\s+/', trim($line));
-            if (count($f) < 13) continue;
-            $name = $f[2];
-            // whole disks only, drop partitions (sda1, nvme0n1p2)
-            if (strpos($name, 'nvme') === 0) { if (preg_match('/p\d+$/', $name)) continue; }
-            elseif (preg_match('/\d$/', $name)) continue;
-            $cur[$name] = (float)$f[12];
+            if (count($f) < 13 || self::parentDiskName($f[2]) !== $f[2]) continue;
+            $cur[$f[2]] = (float)$f[12];
         }
-        $out = $cached; // default to last good values so a bad gap does not blank the bars
-        if (is_array($snap) && isset($snap['t'], $snap['d']) && is_array($snap['d'])) {
-            $dt = $now - (float)$snap['t'];
-            if ($dt >= 500 && $dt <= 300000) {
-                $out = [];
-                foreach ($cur as $dev => $ticks) {
-                    if (!isset($snap['d'][$dev])) continue;
-                    $delta = $ticks - (float)$snap['d'][$dev];
-                    if ($delta < 0) $delta = 0.0; // counter reset after reboot
-                    $pct = ($delta / $dt) * 100.0;
-                    $out[$dev] = $pct < 0 ? 0.0 : ($pct > 100 ? 100.0 : $pct);
-                }
+        $out = $cached;
+        if ($dt >= 0 && $dt <= 300000) {
+            $out = [];
+            foreach ($cur as $dev => $ticks) {
+                if (!isset($snap['d'][$dev])) continue;
+                $out[$dev] = min(100.0, max(0.0, ($ticks - (float)$snap['d'][$dev]) / $dt * 100.0));
             }
         }
-        self::atomicWrite(self::ACTIVITY_SNAP_FILE, (string)json_encode(['t' => $now, 'd' => $cur, 'u' => $out]));
+        self::atomicWrite(self::ACTIVITY_SNAP_FILE, self::json(['t' => $now, 'd' => $cur, 'u' => $out]));
         return $out;
     }
 
@@ -231,14 +247,13 @@ final class DiskViewerEndpoint
 
         $result = '';
         $fs     = strtolower(trim($fs));
-        // the internal boot pool is mounted at /boot, not /mnt/<pool>, so honour an explicit mountpoint when given
         $mount  = ($mountpoint !== '') ? $mountpoint : '/mnt/' . $pool;
         if (!is_dir($mount)) return $cache[$key] = '';
 
         if ($fs === 'btrfs') {
 
-            $out = @shell_exec('btrfs filesystem df ' . escapeshellarg($mount) . ' 2>/dev/null');
-            if ($out && preg_match('/^Data,\s*([A-Z0-9]+):/mi', $out, $m)) {
+            $out = self::cmdCached(300, self::bin('btrfs') . ' filesystem df ' . escapeshellarg($mount) . ' 2>/dev/null');
+            if (preg_match('/^Data,\s*([A-Z0-9]+):/mi', $out, $m)) {
                 $profile = strtoupper($m[1]);
                 if ($profile !== 'SINGLE') {
 
@@ -251,22 +266,8 @@ final class DiskViewerEndpoint
             }
         } elseif ($fs === 'zfs') {
 
-            // the disks.ini name prefix is not necessarily the zpool name, so for a known mountpoint resolve the real pool from the dataset mounted there
-            $zpool = $pool;
-            if ($mountpoint !== '') {
-                $list = @shell_exec('zfs list -H -o name,mountpoint 2>/dev/null');
-                if (is_string($list)) {
-                    foreach (preg_split('/\r?\n/', trim($list)) as $line) {
-                        $parts = preg_split('/\t+/', $line);
-                        if (count($parts) >= 2 && $parts[1] === $mountpoint) {
-                            $zpool = explode('/', $parts[0])[0];
-                            break;
-                        }
-                    }
-                }
-            }
-            $out = @shell_exec('zpool status ' . escapeshellarg($zpool) . ' 2>/dev/null');
-            if ($out && preg_match('/^\s+(mirror|raidz[0-9]?)/mi', $out, $m)) {
+            $out = self::zpoolStatus(self::zpoolName($pool, $mountpoint));
+            if (preg_match('/^\s+(mirror|raidz[0-9]?)/mi', $out, $m)) {
                 $vdev = strtolower($m[1]);
                 if ($vdev === 'mirror') {
                     $result = 'Mirror';
@@ -303,186 +304,143 @@ final class DiskViewerEndpoint
         return $cache = array_keys($targets);
     }
 
-    // per-disk override (smart-one.cfg) wins, then disks.ini pairs, then the dynamix global
-    public static function diskTempThresholds(array $d): array
+    private static function nvmeTempLimits(string $dev): array
     {
-
-        $diskId = (string)($d['id'] ?? $d['idSb'] ?? '');
-        if ($diskId !== '') {
-            $smart = self::cachedIniRead(self::SMART_ONE_FILE, true);
-            $sec   = $smart[$diskId] ?? null;
-            if (is_array($sec)) {
-                $hot = (string)($sec['hotTemp'] ?? '');
-                $max = (string)($sec['maxTemp'] ?? '');
-                if ($hot !== '' && $max !== '') {
-                    $hotI = (int)$hot;
-                    $maxI = (int)$max;
-                    if ($hotI > 0 && $hotI < 100 && $maxI > 0 && $maxI < 100) {
-                        if ($maxI <= $hotI) $maxI = $hotI + 5;
-                        return ['warning' => $hotI, 'critical' => $maxI];
-                    }
-                }
-            }
-        }
-
-        $keyPairs = [
-            ['hotTemp',  'maxTemp'],
-            ['hotTemp1', 'maxTemp1'],
-            ['warnTemp', 'critTemp'],
-        ];
-        foreach ($keyPairs as $pair) {
-            $hot = (string)($d[$pair[0]] ?? '');
-            $max = (string)($d[$pair[1]] ?? '');
-            if ($hot !== '' && $max !== '') {
-                $hotI = (int)$hot;
-                $maxI = (int)$max;
-                if ($hotI > 0 && $hotI < 100 && $maxI > 0 && $maxI < 100) {
-                    if ($maxI <= $hotI) $maxI = $hotI + 5;
-                    return ['warning' => $hotI, 'critical' => $maxI];
-                }
-            }
-        }
-
-        $dev        = strtolower((string)($d['device'] ?? ''));
-        $rotational = (string)($d['rotational'] ?? '');
-        $isNvme     = (strpos($dev, 'nvme') !== false);
-        $isSsd      = !$isNvme && ($rotational === '0');  // ssd/nvme use hotssd/maxssd, spinners use hot/max
-
-        $cfg  = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
-        $disp = $cfg['display'] ?? [];
-
-        if ($isNvme || $isSsd) {
-            $hot = (int)($disp['hotssd'] ?? 60);
-            $max = (int)($disp['maxssd'] ?? 70);
-            if ($hot <= 0 || $hot > 99) $hot = 60;
-            if ($max <= 0 || $max > 99) $max = 70;
-        } else {
-            $hot = (int)($disp['hot'] ?? 45);
-            $max = (int)($disp['max'] ?? 55);
-            if ($hot <= 0 || $hot > 99) $hot = 45;
-            if ($max <= 0 || $max > 99) $max = 55;
-        }
-        if ($max <= $hot) $max = min(99, $hot + 5);
-
-        return ['warning' => $hot, 'critical' => $max];
+        if (!preg_match('/^nvme[0-9a-z]+$/', $dev)) return [0, 0];
+        $out = self::cmdCached(86400, self::bin('nvme') . ' id-ctrl ' . escapeshellarg('/dev/' . $dev) . ' 2>/dev/null | ' . self::bin('grep') . ' -Pom2 '
+            . escapeshellarg('^[wc]ctemp +: \K\d+'));
+        $k = preg_split('/\R/', trim($out));
+        return count($k) >= 2 ? [(int)$k[0] - 273, (int)$k[1] - 273] : [0, 0];
     }
 
-    public static function poolDeviceErrors(string $pool, string $fs): array
+    private static function smartOne(array $d): array
+    {
+        $id  = (string)($d['id'] ?? '');
+        $own = ($id !== '') ? (self::cachedIniRead(self::SMART_ONE_FILE, true)[$id] ?? []) : [];
+        return is_array($own) ? $own + $d : $d;
+    }
+
+    public static function diskTempThresholds(array $d): array
+    {
+        $d    = self::smartOne($d);
+        $disp = self::display();
+        $nvme = ((string)($d['transport'] ?? '') === 'nvme') ? self::nvmeTempLimits((string)($d['device'] ?? '')) : [-1, -1];
+        $ssd  = (string)($d['rotational'] ?? '1') === '0';
+        $set  = static fn($v): bool => is_numeric($v) && $v >= 0;
+
+        $limit = static function (string $own, int $ctrl, string $ssdKey, string $key) use ($d, $disp, $ssd, $set): array {
+            if ($set($d[$own] ?? null)) return [(int)$d[$own], 'set on this disk'];
+            if ($ctrl >= 0) return [$ctrl, "from the drive's controller"];
+            if ($ssd && $set($disp[$ssdKey] ?? null)) return [(int)$disp[$ssdKey], 'Unraid default for SSDs'];
+            return [(int)($disp[$key] ?? 0), 'Unraid default'];
+        };
+        $line = static fn(string $label, array $l): string => $label . ($l[0] > 0 ? ' above ' . self::fmtTemp($l[0]) : ' off') . ' · ' . $l[1];
+        $hot  = $limit('hotTemp', $nvme[0], 'hotssd', 'hot');
+        $max  = $limit('maxTemp', $nvme[1], 'maxssd', 'max');
+        return ['warning' => $hot[0], 'critical' => $max[0], 'tip' => $line('Warning', $hot) . "\n" . $line('Critical', $max)];
+    }
+
+    private static function tempSeverity(string $temp, int $hot, int $max): string
+    {
+        if (!is_numeric($temp)) return 'ok';
+        $t   = (float)$temp;
+        $top = self::display()['top'] ?? 120;
+        $top = is_numeric($top) ? (float)$top : 120.0;
+        if ($t < 0 || ($max > 0 && $t > $max && $t <= $top)) return 'critical';
+        return ($hot > 0 && $t > $hot && $t <= $top) ? 'warning' : 'ok';
+    }
+
+    private static function zpoolName(string $pool, string $mountpoint): string
+    {
+        if ($mountpoint === '') return $pool;
+        $list = self::cmdCached(300, self::bin('zfs') . ' list -H -o name,mountpoint 2>/dev/null');
+        foreach (preg_split('/\R/', $list) as $line) {
+            $parts = preg_split('/\t+/', $line);
+            if (count($parts) >= 2 && $parts[1] === $mountpoint) return explode('/', $parts[0])[0];
+        }
+        return $pool;
+    }
+
+    private static function zpoolStatus(string $zpool): string
+    {
+        return self::cmdCached(self::POOL_STATUS_TTL, self::bin('zpool') . ' status ' . escapeshellarg($zpool) . ' 2>/dev/null');
+    }
+
+    private static function siCount(string $v): int
+    {
+        $mult = ['K' => 1e3, 'M' => 1e6, 'G' => 1e9, 'T' => 1e12];
+        return (int)round((float)$v * ($mult[strtoupper(substr($v, -1))] ?? 1));
+    }
+
+    public static function poolDeviceErrors(string $pool, string $fs, string $mountpoint = ''): array
     {
         static $cache = [];
-        $key = strtolower($pool) . '|' . strtolower($fs);
+        $key = $pool . '|' . $fs . '|' . $mountpoint;
         if (isset($cache[$key])) return $cache[$key];
 
         $errors = [];
-        $fs     = strtolower(trim($fs));
-        $mount  = '/mnt/' . $pool;
+        $mount  = ($mountpoint !== '') ? $mountpoint : '/mnt/' . $pool;
         if (!is_dir($mount)) return $cache[$key] = $errors;
 
-        $stripPartition = static function(string $dev): string {
-            $dev = preg_replace('@^/dev/@', '', $dev);
-
-            if (strpos($dev, 'nvme') === 0) {
-                return preg_replace('/p\d+$/', '', $dev);
-            }
-            return preg_replace('/\d+$/', '', $dev);
-        };
-
         if ($fs === 'btrfs') {
-            $out = @shell_exec('btrfs device stats ' . escapeshellarg($mount) . ' 2>/dev/null');
-            if ($out) {
-
-                foreach (preg_split('/\R/', (string)$out) as $line) {
-                    if (preg_match('/^\[(\S+)\]\.\w+_errs\s+(\d+)/', $line, $m)) {
-                        $base  = $stripPartition($m[1]);
-                        $count = (int)$m[2];
-                        $errors[$base] = ($errors[$base] ?? 0) + $count;
-                    }
-                }
+            $out = self::cmdCached(self::POOL_STATUS_TTL, self::bin('btrfs') . ' device stats ' . escapeshellarg($mount) . ' 2>/dev/null');
+            foreach (preg_split('/\R/', $out) as $line) {
+                if (!preg_match('/^\[(\S+)\]\.\w+_errs\s+(\d+)/', $line, $m)) continue;
+                $dev = self::parentDiskName(basename($m[1]));
+                if ($dev !== '') $errors[$dev] = ($errors[$dev] ?? 0) + (int)$m[2];
             }
         } elseif ($fs === 'zfs') {
-            $out = @shell_exec('zpool status ' . escapeshellarg($pool) . ' 2>/dev/null');
-            if ($out) {
-
-                $inConfig = false;
-                $vdevKeywords = ['mirror', 'raidz', 'raidz1', 'raidz2', 'raidz3', 'spare', 'log', 'cache'];
-                foreach (preg_split('/\R/', (string)$out) as $line) {
-                    if (preg_match('/^\s*NAME\s+STATE\s+READ\s+WRITE\s+CKSUM/', $line)) {
-                        $inConfig = true;
-                        continue;
-                    }
-                    if (!$inConfig) continue;
-                    if (preg_match('/^(\s+)(\S+)\s+\S+\s+(\d+)\s+(\d+)\s+(\d+)/', $line, $m)) {
-                        $indent = strlen($m[1]);
-                        $name   = $m[2];
-                        $r      = (int)$m[3];
-                        $w      = (int)$m[4];
-                        $c      = (int)$m[5];
-
-                        if ($indent < 4) continue;
-                        $lname = strtolower($name);
-                        foreach ($vdevKeywords as $kw) {
-                            if (strpos($lname, $kw) === 0) continue 2;
-                        }
-                        $base = $stripPartition('/dev/' . $name);
-                        $errors[$base] = ($errors[$base] ?? 0) + $r + $w + $c;
-                    }
+            $zpool    = self::zpoolName($pool, $mountpoint);
+            $inConfig = false;
+            foreach (preg_split('/\R/', self::zpoolStatus($zpool)) as $line) {
+                if (preg_match('/^\s*NAME\s+STATE\s+READ\s+WRITE\s+CKSUM/', $line)) {
+                    $inConfig = true;
+                    continue;
                 }
+                if (!$inConfig) continue;
+                if (strncmp($line, 'errors:', 7) === 0) break;
+                if (!preg_match('/^\s+(\S+)\s+[A-Z]+\s+([\d.]+[A-Z]?)\s+([\d.]+[A-Z]?)\s+([\d.]+[A-Z]?)/', $line, $m)) continue;
+                if ($m[1] === $zpool || preg_match('/^(mirror|raidz\d|draid\S*|spare|replacing)-\d+$/', $m[1])) continue;
+                $dev = self::parentDiskName(basename($m[1]));
+                if ($dev !== '') $errors[$dev] = ($errors[$dev] ?? 0) + self::siCount($m[2]) + self::siCount($m[3]) + self::siCount($m[4]);
             }
         }
 
         return $cache[$key] = $errors;
     }
 
-    public static function scrubStatus(string $pool, string $fs): array
+    public static function scrubStatus(string $pool, string $fs, string $mountpoint = ''): array
     {
         $res = ['last_ts' => null, 'frag' => null, 'next_ts' => null];
         $fs  = strtolower($fs);
-        $mount = '/mnt/' . $pool;
+        $mount = ($mountpoint !== '') ? $mountpoint : '/mnt/' . $pool;
 
+        $when = '';
         if ($fs === 'btrfs') {
             if (!is_dir($mount)) return $res;
-            $out = @shell_exec('btrfs scrub status ' . escapeshellarg($mount) . ' 2>/dev/null');
-            if (is_string($out) && $out !== '') {
-
-                if (preg_match('/Scrub started:\s*(.+)$/im', $out, $m)
-                    || preg_match('/scrub started at\s+(.+?)\s+and/i', $out, $m)) {
-                    $ts = strtotime(trim($m[1]));
-                    if ($ts) $res['last_ts'] = $ts;
-                }
+            $out = self::shell(self::bin('btrfs') . ' scrub status ' . escapeshellarg($mount) . ' 2>/dev/null');
+            if (preg_match('/Scrub started:\s*(.+)$/im', $out, $m)
+                || preg_match('/scrub started at\s+(.+?)\s+and/i', $out, $m)) {
+                $when = $m[1];
             }
-
         } elseif ($fs === 'zfs') {
-            $out = @shell_exec('zpool status ' . escapeshellarg($pool) . ' 2>/dev/null');
-            if (is_string($out) && $out !== '') {
-
-                if (preg_match('/scan:.*\bon\s+(.+)$/im', $out, $m)) {
-                    $ts = strtotime(trim($m[1]));
-                    if ($ts) $res['last_ts'] = $ts;
-                }
+            $zpool = self::zpoolName($pool, $mountpoint);
+            if (preg_match('/^\s*scan:\s+scrub\s+(?:repaired\b.*\bon|in progress since)\s+(.+)$/im', self::zpoolStatus($zpool), $m)) {
+                $when = $m[1];
             }
-            $frag = @shell_exec('zpool list -H -o frag ' . escapeshellarg($pool) . ' 2>/dev/null');
-            if (is_string($frag)) {
-                $frag = trim($frag);
-                if ($frag !== '' && $frag !== '-') $res['frag'] = $frag;
-            }
+            $frag = trim(self::shell(self::bin('zpool') . ' list -H -o frag ' . escapeshellarg($zpool) . ' 2>/dev/null'));
+            if (preg_match('/^\d+%$/', $frag)) $res['frag'] = $frag;
         }
+        $ts = $when !== '' ? strtotime(trim($when)) : false;
+        if ($ts) $res['last_ts'] = $ts;
 
         return $res;
     }
 
     public static function diskUtilThresholds(array $d, array $globalUtil): array
     {
-        $w = (string)($d['warning']  ?? '');
-        $c = (string)($d['critical'] ?? '');
-        if ($w !== '' && $c !== '') {
-            $wi = (int)$w;
-            $ci = (int)$c;
-            if ($wi >= 1 && $wi <= 99 && $ci >= 2 && $ci <= 100) {
-                if ($ci <= $wi) $ci = min(100, $wi + 1);
-                return ['warning' => $wi, 'critical' => $ci];
-            }
-        }
-        return ['warning' => $globalUtil['warning'], 'critical' => $globalUtil['critical']];
+        $pick = static fn(string $k): int => (is_numeric($d[$k] ?? null) && $d[$k] >= 0) ? (int)$d[$k] : $globalUtil[$k];
+        return ['warning' => $pick('warning'), 'critical' => $pick('critical')];
     }
 
     public static function clampHeaderClickAction(string $v): string
@@ -493,15 +451,8 @@ final class DiskViewerEndpoint
 
     public static function nativeUtilThresholds(): array
     {
-        $cfg = self::cachedIniRead('/boot/config/plugins/dynamix/dynamix.cfg', true);
-        $d   = $cfg['display'] ?? [];
-        $warn = (int)($d['warning']  ?? 70);
-        $crit = (int)($d['critical'] ?? 90);
-
-        if ($warn < 1 || $warn > 99)  $warn = 70;
-        if ($crit < 2 || $crit > 100) $crit = 90;
-        if ($crit <= $warn) $crit = min(100, $warn + 1);
-        return ['warning' => $warn, 'critical' => $crit];
+        $d = self::display();
+        return ['warning' => max(0, (int)($d['warning'] ?? 0)), 'critical' => max(0, (int)($d['critical'] ?? 0))];
     }
 
     public static function config(): array
@@ -532,6 +483,8 @@ final class DiskViewerEndpoint
                 'SPACE_SEVERITY_MODE' => 'inherit',
                 'SPACE_WARNING_PCT'   => '70',
                 'SPACE_CRITICAL_PCT'  => '90',
+                'SPACE_WARNING_GB'    => '150',
+                'SPACE_CRITICAL_GB'   => '75',
                 'HIDDEN_DEVICES'      => '',
             ];
             foreach ($toolDefaults as $base => $tdef) {
@@ -544,21 +497,27 @@ final class DiskViewerEndpoint
         $util = self::nativeUtilThresholds();
 
         $spaceMode = strtolower((string)($cfg['SPACE_SEVERITY_MODE'] ?? 'inherit'));
-        if (!in_array($spaceMode, ['inherit', 'custom', 'disabled'], true)) {
+        if (!in_array($spaceMode, ['inherit', 'custom', 'free', 'disabled'], true)) {
             $spaceMode = 'inherit';
         }
         $spaceWarn = $util['warning'];
         $spaceCrit = $util['critical'];
         if ($spaceMode === 'custom') {
 
-            $cw = (int)($cfg['SPACE_WARNING_PCT']  ?? $util['warning']);
-            $cc = (int)($cfg['SPACE_CRITICAL_PCT'] ?? $util['critical']);
-            if ($cw < 1 || $cw > 99)  $cw = $util['warning'];
-            if ($cc < 2 || $cc > 100) $cc = $util['critical'];
+            $cw = (int)($cfg['SPACE_WARNING_PCT']  ?? 70);
+            $cc = (int)($cfg['SPACE_CRITICAL_PCT'] ?? 90);
+            if ($cw < 1 || $cw > 99)  $cw = 70;
+            if ($cc < 2 || $cc > 100) $cc = 90;
             if ($cc <= $cw) $cc = min(100, $cw + 1);
             $spaceWarn = $cw;
             $spaceCrit = $cc;
         }
+
+        $freeWarn = (int)($cfg['SPACE_WARNING_GB']  ?? 150);
+        $freeCrit = (int)($cfg['SPACE_CRITICAL_GB'] ?? 75);
+        if ($freeWarn < 2 || $freeWarn > 99999) $freeWarn = 150;
+        if ($freeCrit < 1 || $freeCrit > 99998) $freeCrit = 75;
+        if ($freeCrit >= $freeWarn) $freeCrit = $freeWarn - 1;
 
         $actWarn = (int)($cfg['ACTIVITY_WARN_PCT'] ?? 95);
         $actCrit = (int)($cfg['ACTIVITY_CRIT_PCT'] ?? 98);
@@ -572,6 +531,8 @@ final class DiskViewerEndpoint
             'critical_pct'            => $spaceCrit,
             'space_severity_mode'     => $spaceMode,
             'space_severity_enabled'  => ($spaceMode !== 'disabled'),
+            'free_warning_gb'         => $freeWarn,
+            'free_critical_gb'        => $freeCrit,
             'temp_warning'            => $temp['warning'],
             'temp_critical'           => $temp['critical'],
 
@@ -587,7 +548,6 @@ final class DiskViewerEndpoint
             'pool_highlight_used' => ($cfg['POOL_HIGHLIGHT_USED'] ?? '0') === '1',
 
             'show_fs_badge'       => ($cfg['SHOW_FS_BADGE']    ?? '1') === '1',
-
 
             'show_decimal_pct'    => ($cfg['SHOW_DECIMAL_PCT']  ?? '1') === '1',
 
@@ -640,7 +600,6 @@ final class DiskViewerEndpoint
         return self::$poolsCache = $pools;
     }
 
-    // pool names marked bootable in disks.ini (type=Cache, bootPool=dedicated)
     private static function dedicatedBootPools(array $disks): array
     {
         $names = [];
@@ -654,16 +613,14 @@ final class DiskViewerEndpoint
         return array_keys($names);
     }
 
-    // total/used/free bytes of a mounted filesystem, read with df. used for zfs pools that report no fs sizes in disks.ini
     private static function mountUsage(string $mp): ?array
     {
         if ($mp === '' || $mp[0] !== '/') return null;
-        $out = @shell_exec('df -kP ' . escapeshellarg($mp) . ' 2>/dev/null');
-        if (!is_string($out) || $out === '') return null;
+        $out = self::cmdCached(self::POOL_STATUS_TTL, self::bin('df') . ' -kP ' . escapeshellarg($mp) . ' 2>/dev/null');
+        if ($out === '') return null;
         $lines = preg_split('/\r?\n/', trim($out));
         $last  = is_array($lines) ? end($lines) : '';
         if (!is_string($last) || $last === '') return null;
-        // df -kP data line: filesystem  1k-blocks  used  available  capacity%  mounted-on
         if (!preg_match('/(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+\S+$/', $last, $m)) return null;
         return [
             'size' => (int)$m[1] * 1024,
@@ -672,7 +629,6 @@ final class DiskViewerEndpoint
         ];
     }
 
-    // an internal boot pool can reach disks.ini without an fsType, the same gap that hides its sizes
     private static function mountFsType(string $mp): string
     {
         if ($mp === '' || $mp[0] !== '/') return '';
@@ -680,7 +636,6 @@ final class DiskViewerEndpoint
         if (!is_array($mounts)) return '';
         foreach ($mounts as $ln) {
             $f = explode(' ', $ln);
-            // /proc/mounts escapes spaces in the mountpoint as \040
             if (str_replace('\040', ' ', (string)($f[1] ?? '')) !== $mp) continue;
             return strtolower(trim((string)($f[2] ?? '')));
         }
@@ -717,7 +672,7 @@ final class DiskViewerEndpoint
         $rows = self::lsblkRows();
         if (empty($rows)) {
             $diag['note'] = 'lsblk returned nothing';
-            self::writeUDDiagnostic($diag);
+            if (!self::$light) self::writeUDDiagnostic($diag);
             return [];
         }
         $disks   = [];
@@ -779,37 +734,61 @@ final class DiskViewerEndpoint
 
             $dispName = $label !== '' ? $label : ($model !== '' ? $model : $name);
 
-            $info = $devs[$name] ?? [];
+            $info     = $devs[$name] ?? [];
+            $spundown = (string)($info['spundown'] ?? '');
             $diskList[] = $path;
             $plan[] = [
                 'path'    => $path,
                 'name'    => $dispName,
                 'mounted' => $mounted,
+                'sleeps'  => $spundown === '1',
+                'spun'    => $spundown !== '' ? $spundown !== '1' : $mounted,
                 'size'    => $size,
                 'used'    => $fsUsed,
                 'free'    => $fsFree,
                 'devN'    => (string)($info['name'] ?? ''),
                 'id'      => (string)($info['id'] ?? ''),
+                'temp'    => (string)($info['temp'] ?? ''),
+                'errors'  => (int)($info['errors'] ?? 0),
+                'limits'  => (array)($info['limits'] ?? []),
                 'raw'     => $rawSize,
             ];
         }
 
-        $awakeU   = array_column(array_filter($plan, static fn(array $p): bool => !empty($p['mounted'])), 'path');
-        $smartMap = self::smartAttrsForDevices($diskList, $awakeU);
+        $taken = [];
+        foreach ($disksIni as $d) {
+            if (is_array($d)) $taken[(string)($d['name'] ?? '')] = 1;
+        }
+        foreach ($plan as $p) $taken[$p['name']] = ($taken[$p['name']] ?? 0) + 1;
+        foreach ($plan as &$p) {
+            if ($taken[$p['name']] < 2) continue;
+            $own = $p['devN'] !== '' ? ucfirst((string)preg_replace('/(\d+)$/', ' $1', $p['devN'])) : basename($p['path']);
+            $p['name'] = $own . ' (' . $p['name'] . ')';
+        }
+        unset($p);
+
+        $awakeU   = array_column(array_filter($plan, static fn(array $p): bool => $p['spun']), 'path');
+        $smartMap = self::$light ? [] : self::smartAttrsForDevices($diskList, $awakeU);
 
         $out = [];
         foreach ($plan as $p) {
             $attrs = $smartMap[$p['path']] ?? null;
-            $temp  = (is_array($attrs) && $attrs['temp'] !== null) ? (string)$attrs['temp'] : '*';
+            $temp  = $p['temp'];
+            if (!is_numeric($temp) || (int)$temp <= 0) {
+                $temp = (!$p['sleeps'] && is_array($attrs) && $attrs['temp'] !== null) ? (string)$attrs['temp'] : '*';
+            }
 
-            [, $vSev] = self::smartVerdict($attrs);
-            $smart = $vSev === 'critical' ? 'critical'
-                   : ($vSev === 'warning' ? 'warning'
-                   : ($vSev === 'ok' ? 'healthy' : 'unknown'));
+            $smart = ($p['devN'] !== '' && !self::$light) ? self::unraidSmart(self::smartOne(['name' => $p['devN'], 'id' => $p['id']])) : null;
+            if ($smart === null) {
+                [, $vSev] = self::smartVerdict($attrs);
+                $smart = $vSev === 'critical' ? 'critical'
+                       : ($vSev === 'warning' ? 'warning'
+                       : ($vSev === 'ok' ? 'healthy' : 'unknown'));
+            }
 
-            $speed = $p['mounted'] ? self::diskSpeed($p['path']) : ['bps' => 0, 'dir' => ''];
+            $speed = $p['spun'] ? self::diskSpeed($p['path']) : ['bps' => 0, 'dir' => ''];
 
-            $tt = self::diskTempThresholds(['id' => $p['id']]);
+            $tt = self::$light ? ['warning' => 0, 'critical' => 0] : self::diskTempThresholds(['id' => $p['id']] + $p['limits']);
             $ut = self::diskUtilThresholds([], $globalUtil);
             $isNvmeU = (strpos(preg_replace('@^/dev/@', '', (string)$p['path']), 'nvme') === 0);
 
@@ -820,12 +799,14 @@ final class DiskViewerEndpoint
                 'kind'   => 'unassigned',
                 'group'  => 'unassigned',
                 'status' => $p['mounted'] ? 'DISK_OK' : 'DISK_NP',
-                'spun'   => $p['mounted'],
+                'spun'   => $p['spun'],
 
                 'no_capacity' => !$p['mounted'],
                 'temp'   => $temp,
                 'temp_warning'  => $tt['warning'],
                 'temp_critical' => $tt['critical'],
+                'temp_tip'      => $tt['tip'] ?? '',
+                'temp_sev'      => self::tempSeverity($temp, $tt['warning'], $tt['critical']),
                 'space_warning'  => $ut['warning'],
                 'space_critical' => $ut['critical'],
                 'smart'  => $smart,
@@ -839,25 +820,26 @@ final class DiskViewerEndpoint
                 'pct'    => $p['size'] > 0 ? round($p['used'] / $p['size'] * 100, 2) : 0,
                 'speed_bps'    => $speed['bps'],
                 'speed_dir'    => $speed['dir'],
-                'errors'       => 0,
+                'errors'       => $p['errors'],
                 'is_summary'   => false,
                 'is_parity'    => false,
-                'spin_disabled'=> $isNvmeU,
+                'spin_disabled'=> $isNvmeU || $p['devN'] === '',
                 'is_nvme'      => $isNvmeU,
                 'byid'         => self::byId((string)$p['path']),
             ];
         }
 
-        $diag['enumerated'] = count($disks);
-        $diag['accepted']   = count($out);
-        $diag['skipped']    = $skipped;
-        self::writeUDDiagnostic($diag);
+        if (!self::$light) {
+            $diag['enumerated'] = count($disks);
+            $diag['accepted']   = count($out);
+            $diag['skipped']    = $skipped;
+            self::writeUDDiagnostic($diag);
+        }
 
         return $out;
     }
 
     private static ?array $byIdCache = null;
-    // stable per-device identity from /dev/disk/by-id. multi-slot readers share a raw serial but get distinct usb-...-0:N links, so the lun keeps them apart
     private static function byIdMap(): array
     {
         if (self::$byIdCache !== null) return self::$byIdCache;
@@ -903,24 +885,23 @@ final class DiskViewerEndpoint
         static $cached = null;
         if ($cached !== null) return $cached;
         $cached = [];
-        $out = @shell_exec('lsblk -b -P -o NAME,TYPE,SIZE,MODEL,FSTYPE,LABEL,MOUNTPOINT,PKNAME 2>/dev/null');
-        if (is_string($out) && $out !== '') {
-            foreach (preg_split('/\r?\n/', trim($out)) as $line) {
-                if ($line === '') continue;
-                $r = [];
-                if (preg_match_all('/([A-Z]+)="([^"]*)"/', $line, $m, PREG_SET_ORDER)) {
-                    foreach ($m as $kv) $r[$kv[1]] = $kv[2];
+        $out = self::cmdCached(10, self::bin('lsblk') . ' -b -P -o NAME,TYPE,SIZE,MODEL,FSTYPE,LABEL,MOUNTPOINT,PKNAME 2>/dev/null');
+        foreach (preg_split('/\R/', $out) as $line) {
+            $r = [];
+            if (preg_match_all('/([A-Z]+)="([^"]*)"/', $line, $m, PREG_SET_ORDER)) {
+                foreach ($m as $kv) {
+                    $v = preg_replace_callback('/\\\\x([0-9a-f]{2})/i', static fn(array $h): string => chr((int)hexdec($h[1])), $kv[2]);
+                    $r[$kv[1]] = (string)preg_replace('/[\x00-\x1f\x7f]/', '', (string)$v);
                 }
-                if (!empty($r['NAME'])) $cached[] = $r;
             }
+            if (preg_match('/^[A-Za-z0-9_-]+$/', $r['NAME'] ?? '')) $cached[] = $r;
         }
         return $cached;
     }
 
     private static function parentDiskName(string $name): string
     {
-        if (strpos($name, 'nvme') === 0) return preg_replace('/p\d+$/', '', $name);
-        return preg_replace('/\d+$/', '', $name);
+        return (string)preg_replace(preg_match('/^(nvme|mmcblk)/', $name) ? '/p\d+$/' : '/\d+$/', '', $name);
     }
 
     private static function udDevsInfo(): array
@@ -934,9 +915,14 @@ final class DiskViewerEndpoint
                 if (!is_array($sec)) continue;
                 $dev = trim((string)($sec['device'] ?? ''));
                 if ($dev === '') continue;
+                $name = trim((string)($sec['name'] ?? ''));
                 $cached[$dev] = [
-                    'name' => trim((string)($sec['name'] ?? '')),
-                    'id'   => trim((string)($sec['id'] ?? '')),
+                    'name'     => preg_match('/^[A-Za-z0-9_-]+$/', $name) ? $name : '',
+                    'id'       => trim((string)($sec['id'] ?? '')),
+                    'spundown' => trim((string)($sec['spundown'] ?? '')),
+                    'temp'     => trim((string)($sec['temp'] ?? '')),
+                    'errors'   => (int)($sec['numErrors'] ?? 0),
+                    'limits'   => ['device' => $dev, 'rotational' => $sec['rotational'] ?? '1', 'transport' => $sec['transport'] ?? ''],
                 ];
             }
         }
@@ -946,8 +932,7 @@ final class DiskViewerEndpoint
     private static function writeUDDiagnostic(array $diag): void
     {
         $diag['timestamp'] = date('c');
-        self::atomicWrite(dirname(self::CACHE_FILE) . '/ud_diag.json',
-            (string)json_encode($diag, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        self::atomicWrite(self::CACHE_DIR . '/ud_diag.json', self::json($diag, JSON_PRETTY_PRINT));
     }
 
     private static function diskSpeed(string $devPath): array
@@ -959,69 +944,48 @@ final class DiskViewerEndpoint
             return ['bps' => 0, 'dir' => ''];
         }
 
-        static $cur  = null;
-        static $prev = null;
-        static $shutdownRegistered = false;
-        static $cacheFile = '/tmp/diskviewer_cache/diskstats.json';
-
-        if ($cur === null) {
-            $cur = self::readDiskstats();
-        }
-        if ($prev === null) {
-            $prev = [];
-            if (is_file($cacheFile)) {
-                $raw = @file_get_contents($cacheFile);
-                if ($raw !== false) {
-                    $decoded = @json_decode($raw, true);
-                    if (is_array($decoded)) $prev = $decoded;
-                }
-            }
-        }
-
-        if (!$shutdownRegistered) {
-            $shutdownRegistered = true;
-            $snapshot = $cur;
-            $file     = $cacheFile;
-            // stash this poll's counters so the next request can diff against them
-            register_shutdown_function(function () use ($snapshot, $file) {
-                self::atomicWrite($file, (string)json_encode($snapshot));
-            });
-        }
+        static $rates = null;
+        if ($rates === null) $rates = self::diskRates();
 
         $key = $devShort;
-        if (!isset($cur['stats'][$key])) {
-            $stripped = preg_replace('/p?\d+$/', '', $devShort);  // no row for the partition, try the whole disk
-            if ($stripped !== $devShort && isset($cur['stats'][$stripped])) {
-                $key = $stripped;
-            } else {
-                return ['bps' => 0, 'dir' => ''];
-            }
+        if (!isset($rates[$key])) {
+            $key = (string)preg_replace('/p?\d+$/', '', $devShort);
+            if (!isset($rates[$key])) return ['bps' => 0, 'dir' => ''];
         }
-        if (!isset($prev['stats'][$key]) || !isset($prev['ts'])) {
-
-            return ['bps' => 0, 'dir' => ''];
-        }
-
-        $elapsed = (int)$cur['ts'] - (int)$prev['ts'];
-        // snapshot too old to trust, skip this round
-        if ($elapsed <= 0 || $elapsed > 300) {
-
-            return ['bps' => 0, 'dir' => ''];
-        }
-
-        $readDelta  = max(0, (int)$cur['stats'][$key]['r_sec'] - (int)$prev['stats'][$key]['r_sec']);
-        $writeDelta = max(0, (int)$cur['stats'][$key]['w_sec'] - (int)$prev['stats'][$key]['w_sec']);
-        $readBps    = (int)(($readDelta  * 512) / $elapsed);  // diskstats counts 512-byte sectors
-        $writeBps   = (int)(($writeDelta * 512) / $elapsed);
-        $totalBps   = $readBps + $writeBps;
+        $readBps  = (int)($rates[$key][0] ?? 0);
+        $writeBps = (int)($rates[$key][1] ?? 0);
+        $totalBps = $readBps + $writeBps;
         if ($totalBps <= 0) return ['bps' => 0, 'dir' => ''];
-        $dir = $readBps >= $writeBps ? 'r' : 'w';
-        return ['bps' => $totalBps, 'dir' => $dir];
+        return ['bps' => $totalBps, 'dir' => $readBps >= $writeBps ? 'r' : 'w'];
+    }
+
+    private static function diskRates(): array
+    {
+        $file = '/tmp/diskviewer_cache/diskstats.json';
+        $cur  = self::readDiskstats();
+        $prev = json_decode((string)@file_get_contents($file), true);
+        $dt   = -1.0;
+        if (is_array($prev) && isset($prev['ts'], $prev['stats'], $prev['rate']) && is_array($prev['stats']) && is_array($prev['rate'])) {
+            $dt = $cur['ts'] - (float)$prev['ts'];
+            if ($dt >= 0 && $dt < self::SPEED_MIN_GAP) return $prev['rate'];
+        }
+        $fresh = $dt >= self::SPEED_MIN_GAP && $dt <= 300;
+
+        $cur['rate'] = [];
+        foreach ($cur['stats'] as $dev => $c) {
+            $p = $fresh ? ($prev['stats'][$dev] ?? null) : null;
+            $cur['rate'][$dev] = isset($p['r_sec'], $p['w_sec']) ? [
+                (int)round(max(0, $c['r_sec'] - (int)$p['r_sec']) * 512 / $dt),
+                (int)round(max(0, $c['w_sec'] - (int)$p['w_sec']) * 512 / $dt),
+            ] : [0, 0];
+        }
+        self::atomicWrite($file, self::json($cur));
+        return $cur['rate'];
     }
 
     private static function readDiskstats(): array
     {
-        $out = ['ts' => time(), 'stats' => []];
+        $out = ['ts' => microtime(true), 'stats' => []];
         $lines = @file('/proc/diskstats', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         if (!$lines) return $out;
         foreach ($lines as $line) {
@@ -1064,19 +1028,15 @@ final class DiskViewerEndpoint
             return ['kind' => 'array', 'group' => 'array', 'is_parity' => false];
         }
 
-        // genuine usb stick: real unraid type, never the name
         if ($type === 'flash') {
             return ['kind' => 'boot', 'group' => 'boot', 'is_parity' => false, 'boot_pool' => ''];
         }
 
-        // internal boot pool (unraid 7.3): members carry type=Boot, grouped by name prefix, the same way unraid does in boot_filter
         if ($type === 'boot') {
             $bp = preg_replace('/\d+$/', '', $name);
             return ['kind' => 'boot', 'group' => 'boot', 'is_parity' => false, 'boot_pool' => $bp];
         }
 
-        // only a dedicated boot pool has no data partition. shared means the disk carries both
-        // and unraid lists them separately, so sharing the device is not a reason to hide anything
         $bp = preg_replace('/\d+$/', '', $name);
         if ($bp !== '' && in_array($bp, $bootPools, true)) {
             return ['kind' => 'skip', 'group' => '', 'is_parity' => false];
@@ -1094,11 +1054,11 @@ final class DiskViewerEndpoint
     public static function devices(): array
     {
 
-        static $cache = null;
-        if ($cache !== null) return $cache;
+        static $cache = [];
+        $ck = (self::$toolMode ? 't' : 'w') . (self::$activityLive ? 'l' : '') . (self::$light ? 's' : '');
+        if (isset($cache[$ck])) return $cache[$ck];
 
         $actCfg  = self::config();
-        // only the polls compute live; other paths read the cache
         $showAct = !empty($actCfg['show_activity']);
         $actMap  = $showAct ? self::diskActivity(self::$activityLive) : [];
 
@@ -1110,18 +1070,33 @@ final class DiskViewerEndpoint
 
         $classMap    = [];
         $memberCount = [];
+        $fsOf        = [];
+        $poolFs      = [];
         foreach ($disks as $key => $d) {
             if (!is_array($d)) continue;
             $c = self::classify($d, $poolNames, $bootPools);
             $classMap[$key] = $c;
             if ($c['kind'] === 'skip') continue;
             $memberCount[$c['group']] = ($memberCount[$c['group']] ?? 0) + 1;
+
+            $fsType = (string)preg_replace('/^luks:/', '', strtolower(trim((string)($d['fsType'] ?? ''))));
+            if ($fsType === '') {
+                if (strtolower(trim((string)($d['type'] ?? ''))) === 'flash') {
+                    $fsType = 'vfat';
+                } elseif ($c['kind'] === 'boot' && strtolower((string)($d['fsStatus'] ?? '')) === 'mounted') {
+                    $fsType = self::mountFsType(trim((string)($d['fsMountpoint'] ?? '')));
+                }
+            }
+            $fsOf[$key] = $fsType;
+            if ($fsType !== '' && $c['group'] !== 'array' && !isset($poolFs[$c['group']])) {
+                $poolFs[$c['group']] = [$fsType, trim((string)($d['fsMountpoint'] ?? ''))];
+            }
         }
 
         $cfg = self::config();
         $showMissing = !empty($cfg['show_missing_disks']);
         $showBoot    = !empty($cfg['show_boot_device']);
-        $showPower   = !empty($cfg['show_power']);
+        $showPower   = !empty($cfg['show_power']) && self::$toolMode && !self::$light;
 
         foreach ($disks as $key => $d) {
             if (!is_array($d)) continue;
@@ -1149,7 +1124,6 @@ final class DiskViewerEndpoint
             $fsFree  = (int)($d['fsFree'] ?? 0) * 1024;
             $fsUsed  = (int)($d['fsUsed'] ?? 0) * 1024;
 
-            // internal boot zfs pool: disks.ini carries no fs sizes for it, so read the mounted pool directly, like the native boot pool figure
             if ($cls['kind'] === 'boot' && $fsUsed === 0 && $fsFree === 0
                 && strtolower((string)($d['fsStatus'] ?? '')) === 'mounted') {
                 $mp = trim((string)($d['fsMountpoint'] ?? ''));
@@ -1181,43 +1155,26 @@ final class DiskViewerEndpoint
 
             $notInstalled      = ($devPath === '' && $rawSize <= 0);
 
-            $fsType = strtolower(trim((string)($d['fsType'] ?? '')));
-            if ($fsType === '') {
-                if (strtolower(trim((string)($d['type'] ?? ''))) === 'flash') {
-                    $fsType = 'vfat';
-                } elseif ($isBoot && strtolower((string)($d['fsStatus'] ?? '')) === 'mounted') {
-                    $fsType = self::mountFsType(trim((string)($d['fsMountpoint'] ?? '')));
-                }
-            }
+            $fsType = $fsOf[$key] ?? '';
 
             if ($notInstalled && !$showMissing) continue;
             $spinDisabled      = ($isArrayMember || $isMultiPoolMember || $notInstalled || $isBoot || $isNvmeDisk);
 
-            $tt = self::diskTempThresholds($d);
+            $tt = self::$light ? ['warning' => 0, 'critical' => 0] : self::diskTempThresholds($d);
 
             $ut = self::diskUtilThresholds($d, self::nativeUtilThresholds());
 
+            $devNode = self::parentDiskName(basename($devPath));
+
             $tileErrors = (int)($d['numErrors'] ?? 0);
-            if ($cls['group'] !== 'array') {
-                $tileFs = strtolower(trim((string)($d['fsType'] ?? '')));
-                if ($tileFs === 'btrfs' || $tileFs === 'zfs') {
-                    $errPool  = ($cls['kind'] === 'boot' && ($cls['boot_pool'] ?? '') !== '') ? $cls['boot_pool'] : $cls['group'];
-                    $poolErrs = self::poolDeviceErrors($errPool, $tileFs);
-
-                    $errKey = preg_replace('@^/dev/@', '', $devPath);
-                    if (strpos($errKey, 'nvme') === 0) {
-                        $errKey = preg_replace('/p\d+$/', '', $errKey);
-                    } else {
-                        $errKey = preg_replace('/\d+$/', '', $errKey);
-                    }
-                    $tileErrors = (int)($poolErrs[$errKey] ?? 0);
-                }
+            [$poolFsType, $poolMount] = $poolFs[$cls['group']] ?? ['', ''];
+            if ($poolFsType === 'btrfs' || $poolFsType === 'zfs') {
+                $bootPool = ($cls['kind'] === 'boot') ? (string)($cls['boot_pool'] ?? '') : '';
+                $poolErrs = ($bootPool !== '')
+                    ? self::poolDeviceErrors($bootPool, $poolFsType, $poolMount)
+                    : self::poolDeviceErrors($cls['group'], $poolFsType);
+                $tileErrors = (int)($poolErrs[$devNode] ?? 0);
             }
-
-            $devNode = preg_replace('@^/dev/@', '', (string)$devPath);
-            $devNode = (strpos($devNode, 'nvme') === 0)
-                         ? preg_replace('/p\d+$/', '', $devNode)
-                         : preg_replace('/\d+$/', '', $devNode);
 
             $devices[] = [
                 'name'          => $name,
@@ -1229,15 +1186,18 @@ final class DiskViewerEndpoint
                 'kind'          => $cls['kind'],
                 'group'         => $cls['group'],
                 'boot_pool'     => ($cls['boot_pool'] ?? ''),
+                'page'          => $isBoot ? (is_file('/usr/local/emhttp/plugins/dynamix/Boot.page') ? 'Boot' : 'Flash') : 'Device',
                 'status'        => $status,
                 'spun'          => $spun,
                 'temp'          => $temp,
                 'power'         => $power,
                 'temp_warning'  => $tt['warning'],
                 'temp_critical' => $tt['critical'],
+                'temp_tip'      => $tt['tip'] ?? '',
+                'temp_sev'      => self::tempSeverity($temp, $tt['warning'], $tt['critical']),
                 'space_warning'  => $ut['warning'],
                 'space_critical' => $ut['critical'],
-                'smart'         => self::smartHealth($d),
+                'smart'         => self::$light ? 'unknown' : self::smartHealth($d),
                 'size'          => $fsSize,
                 'raw_size'      => $rawSize,
 
@@ -1268,24 +1228,55 @@ final class DiskViewerEndpoint
             }
         }
 
-        return $cache = $devices;
+        return $cache[$ck] = $devices;
+    }
+
+    private static function smartAcked(string $name): bool
+    {
+        return $name !== '' && !empty(self::cachedIniRead(self::MONITOR_INI, true)['smart'][str_replace('~', '__', $name) . '.ack']);
+    }
+
+    private static function unraidSmart(array $d): ?string
+    {
+        $name = (string)($d['name'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_~-]+$/', $name)) return null;
+        $lines = @file(self::SMART_STATE_DIR . '/' . $name, FILE_IGNORE_NEW_LINES);
+        if (!is_array($lines)) return null;
+
+        foreach ($lines as $line) {
+            if (!preg_match('/^SMART.+: \K[A-Z]+/', $line, $m)) continue;
+            if ($m[0] === 'FAILED' || $m[0] === 'NOK') return 'critical';
+            break;
+        }
+
+        if (self::smartAcked($name)) return 'healthy';
+
+        $all    = self::cachedIniRead(self::SMART_ALL_FILE) + self::cachedIniRead(self::VAR_INI);
+        $select = !empty($all['smSelect']);
+        $level  = (float)($all['smLevel'] ?? 1);
+        $events = explode('|', (string)($d['smEvents'] ?? $all['smEvents'] ?? '5|187|197|198|199'));
+        foreach (array_slice($lines, 7) as $line) {
+            $f = preg_split('/\s+/', trim($line));
+            if (!isset($f[0][0]) || !ctype_digit($f[0][0])) continue;
+            $failing = strpos((string)($f[8] ?? ''), 'FAILING_NOW') !== false;
+            if (!$failing && !in_array($f[0], $events)) continue;
+            $thres = (float)($f[5] ?? 0);
+            if ($failing || ($select ? $thres > 0 && (float)($f[3] ?? 0) <= $thres * $level : ($f[9] ?? '') > 0)) return 'warning';
+        }
+        return 'healthy';
     }
 
     private static function smartHealth(array $d): string
     {
-
         $status = (string)($d['status'] ?? '');
-        if ($status === 'DISK_DSBL' || $status === 'DISK_DSBL_NEW' || $status === 'DISK_INVALID') {
+        $color  = strtolower((string)($d['color'] ?? ''));
+        if ($status === 'DISK_DSBL' || $status === 'DISK_DSBL_NEW' || $status === 'DISK_INVALID' || strpos($color, 'red') !== false) {
             return 'critical';
         }
-
-        $color = strtolower((string)($d['color'] ?? ''));
-        if ($color === '') return 'unknown';
-        if (strpos($color, 'red')    !== false) return 'critical';
+        $smart = self::unraidSmart(self::smartOne($d));
+        if ($smart === 'critical' || $smart === 'warning') return $smart;
         if (strpos($color, 'yellow') !== false) return 'warning';
-        if (strpos($color, 'green')  !== false) return 'healthy';
-        if (strpos($color, 'grey')   !== false || strpos($color, 'gray') !== false) return 'healthy';
-        return 'unknown';
+        return ($smart === null && $color === '') ? 'unknown' : 'healthy';
     }
 
     public static function buildModel(): array
@@ -1346,7 +1337,7 @@ final class DiskViewerEndpoint
                 $free  = (int)$capOverride['free'];
             }
             $pct  = $total > 0 ? round($used / $total * 100, 2) : 0;
-            $severity = $pct >= $crit ? 'critical' : ($pct >= $warn ? 'warning' : 'ok');
+            $severity = ($crit > 0 && $pct >= $crit) ? 'critical' : (($warn > 0 && $pct >= $warn) ? 'warning' : 'ok');
             $totalSpeed = $sumR + $sumW;
             return [
                 'name'       => $label,
@@ -1368,18 +1359,30 @@ final class DiskViewerEndpoint
             ];
         };
 
-        $useTileThresholds = ($cfg['space_severity_mode'] ?? 'inherit') === 'inherit'
+        $spaceMode = $cfg['space_severity_mode'] ?? 'inherit';
+        $useTileThresholds = in_array($spaceMode, ['inherit', 'free'], true)
                           && !empty($cfg['space_severity_enabled']);
-        $classify = function(array $t) use ($warn, $crit, $useTileThresholds): array {
-            $pct = (int)$t['pct'];
-            if ($useTileThresholds) {
-                $tw = (int)($t['space_warning']  ?? $warn);
-                $tc = (int)($t['space_critical'] ?? $crit);
-            } else {
-                $tw = $warn;
-                $tc = $crit;
+        $freeMode = $spaceMode === 'free';
+        $freeWarn = (int)($cfg['free_warning_gb']  ?? 150) * 1000000000;
+        $freeCrit = (int)($cfg['free_critical_gb'] ?? 75)  * 1000000000;
+        $classify = function(array $t) use ($warn, $crit, $useTileThresholds, $freeMode, $freeWarn, $freeCrit): array {
+            if ($freeMode && ($t['kind'] ?? '') === 'array' && empty($t['is_parity'])) {
+                $free = (int)($t['free'] ?? 0);
+                $t['by_free']  = true;
+                $t['severity'] = $free + (int)($t['used'] ?? 0) <= 0 ? 'ok'
+                               : ($free < $freeCrit ? 'critical' : ($free < $freeWarn ? 'warning' : 'ok'));
+                return $t;
             }
-            $t['severity'] = $pct >= $tc ? 'critical' : ($pct >= $tw ? 'warning' : 'ok');
+            if ($useTileThresholds) {
+                $pct = (int)round((float)$t['pct']);
+                $tw  = (int)($t['space_warning']  ?? $warn);
+                $tc  = (int)($t['space_critical'] ?? $crit);
+            } else {
+                $pct = (int)$t['pct'];
+                $tw  = $warn;
+                $tc  = $crit;
+            }
+            $t['severity'] = ($tc > 0 && $pct >= $tc) ? 'critical' : (($tw > 0 && $pct >= $tw) ? 'warning' : 'ok');
             return $t;
         };
 
@@ -1387,6 +1390,7 @@ final class DiskViewerEndpoint
             $arrTiles = array_map($classify, $byGroup['array']);
 
             $summary = $makeSummary('ARRAY', $arrTiles);
+            if ($freeMode) $summary['severity'] = 'ok';
 
             $parities = [];
             $data     = [];
@@ -1563,14 +1567,12 @@ final class DiskViewerEndpoint
             $tiles = array_map($classify, $byGroup['boot']);
 
             if (count($tiles) >= 2) {
-                // dedicated boot pool: render like a pool (summary, members, raid)
                 $bootName = '';
                 foreach ($tiles as $bt) {
                     if (($bt['boot_pool'] ?? '') !== '') { $bootName = $bt['boot_pool']; break; }
                 }
 
                 $capOverride = null;
-                // prefer the mounted pool member that reports real usage (the boot fs), so the summary shows the pool's used/free like the native figure
                 foreach ($tiles as $ct) {
                     $cfs = strtolower(trim((string)($ct['fs'] ?? '')));
                     if ($cfs !== '' && $cfs !== '-' && ((int)($ct['used'] ?? 0) > 0 || (int)($ct['free'] ?? 0) > 0)) {
@@ -1578,7 +1580,6 @@ final class DiskViewerEndpoint
                         break;
                     }
                 }
-                // fallback: the largest member with a valid filesystem
                 if ($capOverride === null) {
                     foreach ($tiles as $ct) {
                         $cfs = strtolower(trim((string)($ct['fs'] ?? '')));
@@ -1590,7 +1591,8 @@ final class DiskViewerEndpoint
                     }
                 }
                 $summary = $makeSummary('BOOT', $tiles, $capOverride);
-                $summary['name'] = 'BOOT';
+                $summary['name']      = 'BOOT';
+                $summary['boot_pool'] = $bootName;
 
                 $idx = 1;
                 foreach ($tiles as &$t) {
@@ -1606,7 +1608,6 @@ final class DiskViewerEndpoint
                     $fs = strtolower(trim((string)($t['fs'] ?? '')));
                     if ($fs !== '' && $fs !== '-') $fsSet[$fs] = true;
                 }
-                // a boot pool's real filesystem is the non-vfat one; vfat shows up only as a per-member fallback on members without their own fsType
                 if (count($fsSet) > 1 && isset($fsSet['vfat'])) unset($fsSet['vfat']);
                 if (count($fsSet) === 1)   $summary['fs'] = array_key_first($fsSet);
                 elseif (count($fsSet) > 1) $summary['fs'] = 'mixed';
@@ -1630,7 +1631,6 @@ final class DiskViewerEndpoint
                     'tiles' => array_merge([$summary], $tiles),
                 ];
             } else {
-                // single boot device (usb stick or one-disk boot pool)
                 foreach ($tiles as $t) {
                     $totalDevices++;
                     if ($t['severity'] === 'critical') $critNames[] = $t['name'];
@@ -1645,8 +1645,6 @@ final class DiskViewerEndpoint
             }
         }
 
-        $globalWarn = (int)$cfg['temp_warning'];
-        $globalCrit = (int)$cfg['temp_critical'];
         $rank = ['ok' => 0, 'warning' => 1, 'critical' => 2];
         $tempSeverity = 'ok';
 
@@ -1654,15 +1652,11 @@ final class DiskViewerEndpoint
         foreach ($sections as $sec) {
             foreach ($sec['tiles'] as $t) {
                 if (!empty($t['is_summary'])) continue;
-                $tempStr = trim((string)($t['temp'] ?? '*'));
-                if ($tempStr === '' || $tempStr === '*' || $tempStr === '-') continue;
-                $n = (int)$tempStr;
-                if ($n <= 0) continue;
-                $tWarn = isset($t['temp_warning'])  ? (int)$t['temp_warning']  : $globalWarn;
-                $tCrit = isset($t['temp_critical']) ? (int)$t['temp_critical'] : $globalCrit;
-                $sev = ($n >= $tCrit) ? 'critical' : (($n >= $tWarn) ? 'warning' : 'ok');
+                $sev = (string)($t['temp_sev'] ?? 'ok');
+                if (!isset($rank[$sev])) continue;
                 if ($rank[$sev] > $rank[$tempSeverity]) $tempSeverity = $sev;
-                if ($n >= $tCrit * 1.10) $tempBlink = true;
+                $tCrit = (int)($t['temp_critical'] ?? 0);
+                if ($sev === 'critical' && $tCrit > 0 && (int)$t['temp'] >= $tCrit * 1.10) $tempBlink = true;
 
                 if ($tempSeverity === 'critical' && $tempBlink) break 2;
             }
@@ -1706,15 +1700,9 @@ final class DiskViewerEndpoint
             }
         }
 
-        $tempUnit  = self::nativeTempUnit();
         $issuesRaw = [];
         $axisRank  = ['health' => 0, 'errors' => 1, 'temp' => 2, 'used' => 3];
         $sevRank   = ['critical' => 0, 'warning' => 1];
-
-        $fmtTemp = static function(int $c) use ($tempUnit): string {
-            if ($tempUnit === 'F') return ((int)round($c * 9 / 5 + 32)) . '°F';
-            return $c . '°C';
-        };
 
         foreach ($sections as $sec) {
             foreach ($sec['tiles'] as $t) {
@@ -1723,7 +1711,9 @@ final class DiskViewerEndpoint
 
                 $smart = (string)($t['smart'] ?? 'unknown');
                 if ($smart === 'critical') {
-                    $issuesRaw[] = ['name' => $name, 'axis' => 'health', 'severity' => 'critical', 'label' => 'FAILED'];
+                    $label = !empty($t['not_installed']) ? 'NOT INSTALLED or MISSING'
+                           : (strncmp((string)($t['status'] ?? ''), 'DISK_DSBL', 9) === 0 ? 'DISABLED' : 'FAILED');
+                    $issuesRaw[] = ['name' => $name, 'axis' => 'health', 'severity' => 'critical', 'label' => $label];
                 } elseif ($smart === 'warning') {
                     $issuesRaw[] = ['name' => $name, 'axis' => 'health', 'severity' => 'warning', 'label' => 'WARNING'];
                 }
@@ -1738,27 +1728,21 @@ final class DiskViewerEndpoint
                     ];
                 }
 
-                $tempStr = trim((string)($t['temp'] ?? ''));
-                if ($tempStr !== '' && $tempStr !== '*' && $tempStr !== '-' && is_numeric($tempStr)) {
-                    $tempVal = (int)$tempStr;
-                    $tw      = (int)($t['temp_warning']  ?? 0);
-                    $tc      = (int)($t['temp_critical'] ?? 0);
-                    if ($tc > 0 && $tempVal >= $tc) {
-                        $issuesRaw[] = ['name' => $name, 'axis' => 'temp', 'severity' => 'critical', 'label' => $fmtTemp($tempVal)];
-                    } elseif ($tw > 0 && $tempVal >= $tw) {
-                        $issuesRaw[] = ['name' => $name, 'axis' => 'temp', 'severity' => 'warning', 'label' => $fmtTemp($tempVal)];
-                    }
+                $tempSev = (string)($t['temp_sev'] ?? 'ok');
+                if ($tempSev === 'critical' || $tempSev === 'warning') {
+                    $issuesRaw[] = ['name' => $name, 'axis' => 'temp', 'severity' => $tempSev, 'label' => self::fmtTemp((int)$t['temp'])];
                 }
 
                 if (($t['severity'] ?? 'ok') === 'critical' || ($t['severity'] ?? 'ok') === 'warning') {
-                    $pct = (int)($t['pct'] ?? 0);
-                    if ($pct > 0) {
+                    $pct    = (int)($t['pct'] ?? 0);
+                    $byFree = !empty($t['by_free']);
+                    if ($pct > 0 || $byFree) {
                         $issuesRaw[] = [
                             'name'     => $name,
                             'axis'     => 'used',
                             'severity' => $t['severity'],
-                            'label'    => $pct . '%',
-                        ];
+                            'label'    => $byFree ? intdiv((int)($t['free'] ?? 0), 1000000000) . ' GB free' : $pct . '%',
+                        ] + ($byFree ? ['by_free' => true] : []);
                     }
                 }
             }
@@ -1815,63 +1799,81 @@ final class DiskViewerEndpoint
         ];
     }
 
-    public static function writeHeaderCache(array $model): void
+    private static function headerPayload(array $m): array
     {
-        @mkdir('/tmp/diskviewer_cache', 0755, true);
-        @file_put_contents(self::HEADER_COUNT_FILE,  (string)$model['critical_count']);
-        @file_put_contents(self::HEADER_NAMES_FILE,  implode('|', $model['critical_names']));
-        @file_put_contents(self::HEADER_TEMP_FILE,    (string)($model['temp_severity']    ?? 'ok'));
-        @file_put_contents(self::HEADER_TEMP_BLINK_FILE, !empty($model['temp_blink']) ? '1' : '0');
-        @file_put_contents(self::HEADER_HEALTH_FILE,  (string)($model['health_severity']  ?? 'ok'));
-        @file_put_contents(self::HEADER_UTIL_FILE,    (string)($model['util_severity']    ?? 'ok'));
-        @file_put_contents(self::HEADER_ERRORS_FILE,  (string)($model['errors_severity']  ?? 'ok'));
-
-        @file_put_contents(self::HEADER_ISSUES_FILE, json_encode($model['disk_issues'] ?? [], JSON_UNESCAPED_SLASHES));
+        $sev = static fn($v): string => ($v === 'warning' || $v === 'critical') ? $v : 'ok';
+        return [
+            'count'           => max(0, (int)($m['critical_count'] ?? 0)),
+            'names'           => array_values(array_filter((array)($m['critical_names'] ?? []), 'is_string')),
+            'temp_severity'   => $sev($m['temp_severity'] ?? ''),
+            'temp_blink'      => !empty($m['temp_blink']),
+            'health_severity' => $sev($m['health_severity'] ?? ''),
+            'util_severity'   => $sev($m['util_severity'] ?? ''),
+            'errors_severity' => $sev($m['errors_severity'] ?? ''),
+            'disk_issues'     => array_values(array_filter((array)($m['disk_issues'] ?? []), 'is_array')),
+        ];
     }
 
-    // bytes per raw unit of a host-writes attribute, by the name smartctl's drivedb gives it; 0 for anything else
+    public static function writeHeaderCache(array $model): void
+    {
+        $keys = ['critical_count', 'critical_names', 'temp_severity', 'temp_blink', 'health_severity', 'util_severity', 'errors_severity', 'disk_issues'];
+        self::atomicWrite(self::HEADER_CACHE_FILE, self::json(array_intersect_key($model, array_flip($keys))));
+    }
+
+    public static function headerState(): array
+    {
+        $age   = abs(time() - (int)@filemtime(self::HEADER_CACHE_FILE));
+        $state = $age <= 120 ? json_decode((string)@file_get_contents(self::HEADER_CACHE_FILE), true) : null;
+        if (!is_array($state)) {
+            $state = self::ownerModel();
+            self::writeHeaderCache($state);
+        }
+        return self::headerPayload($state);
+    }
+
     private static function writesUnit(string $name): int
     {
         $n = strtolower($name);
-        // samsung, seagate, wd gold, crucial (246), micron (246)
         if ($n === 'total_lbas_written' || $n === 'total_host_sector_writes') return 512;
-        // intel, kioxia, silicon motion
         if ($n === 'host_writes_32mib') return 32 * 1048576;
-        // phison, sandforce, sandisk, wd blue, sk hynix
         if (preg_match('/^(host|total|lifetime)_writes_(gib|gb|mib)$/', $n, $m)) {
             return $m[2] === 'gib' ? 1073741824 : ($m[2] === 'gb' ? 1000000000 : 1048576);
         }
         return 0;
     }
 
+    private static function smartctlTarget(string $dev): string
+    {
+        $disk = [];
+        foreach (self::parseDisksIni() as $d) {
+            if (is_array($d) && ($d['device'] ?? '') === $dev) { $disk = self::smartOne($d); break; }
+        }
+        if (!$disk) $disk = self::smartOne(['id' => (string)(self::udDevsInfo()[$dev]['id'] ?? '')]);
+
+        $own  = (string)($disk['smDevice'] ?? '');
+        $type = trim((string)($disk['smType'] ?? '-1'));
+        if ($type === '-1') $type = trim((string)(self::cachedIniRead(self::SMART_ALL_FILE)['smType'] ?? ''));
+        $opt = '';
+        if (preg_match('/^-d ([a-z0-9]+)$/', $type, $m) && in_array($m[1], self::SMART_TYPES, true)) {
+            $ports = [];
+            foreach (['smPort1', 'smPort2', 'smPort3'] as $k) {
+                if (preg_match('/^\d{1,3}$/', (string)($disk[$k] ?? ''))) $ports[] = $disk[$k];
+            }
+            $opt = ' -d ' . escapeshellarg($m[1] . ($ports ? ',' . implode(($disk['smGlue'] ?? '') === '/' ? '/' : ',', $ports) : ''));
+        }
+        return $opt . ' ' . escapeshellarg('/dev/' . (preg_match('#^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)?$#', $own) ? $own : $dev));
+    }
+
     private static function parseSmartctl(string $device): ?array
     {
-        $dev = $device;
-        if (strncmp($dev, '/dev/', 5) !== 0) $dev = '/dev/' . $dev;
-        if (strpos($dev, 'nvme') !== false) {
-            $dev = preg_replace('/p\d+$/', '', $dev);
-        } else {
-            $dev = preg_replace('/\d+$/', '', $dev);
-        }
-
-        $bin = is_executable('/usr/sbin/smartctl') ? '/usr/sbin/smartctl'
-             : (is_executable('/sbin/smartctl') ? '/sbin/smartctl' : 'smartctl');
-        // -n standby so we never spin a sleeping disk up just to read it
-        $cmd = $bin . ' -n standby -A -i ' . escapeshellarg($dev) . ' 2>/dev/null';
-        $out = @shell_exec($cmd);
-        if (!is_string($out) || $out === '') return null;
-
-        // disk was asleep, nothing useful came back
-        if (stripos($out, 'STANDBY') !== false
-            && stripos($out, 'Power_On_Hours') === false
-            && stripos($out, 'Power On Hours') === false) {
-            return null;
-        }
+        $dev = self::parentDiskName(basename($device));
+        if (!preg_match('/^[A-Za-z0-9_-]+$/', $dev)) return null;
+        $out = self::shell(self::bin('smartctl') . ' -n standby -A -i' . self::smartctlTarget($dev) . ' 2>/dev/null', 3);
+        if ($out === '') return null;
 
         $attrs = ['age_hours' => null, 'realloc' => null, 'pending' => null, 'crc' => null, 'wear_pct' => null, 'temp' => null,
                   'written' => null, 'link_cur' => null, 'link_max' => null, 'link_ok' => true];
 
-        // nvme health output, different layout from ata smart attributes
         if (stripos($out, 'Percentage Used') !== false || stripos($out, 'Power On Hours') !== false) {
             if (preg_match('/Power On Hours:\s*([\d,]+)/i', $out, $m)) {
                 $attrs['age_hours'] = (int)str_replace(',', '', $m[1]);
@@ -1885,11 +1887,10 @@ final class DiskViewerEndpoint
             if (preg_match('/Temperature:\s*(\d+)\s*Celsius/i', $out, $m)) {
                 $attrs['temp'] = (int)$m[1];
             }
-            // one data unit = 512,000 bytes
             if (preg_match('/Data Units Written:\s*([\d,]+)/i', $out, $m)) {
                 $attrs['written'] = (int)str_replace(',', '', $m[1]) * 512000;
             }
-            $pcie = self::nvmePcieLink(basename($dev));
+            $pcie = self::nvmePcieLink($dev);
             if ($pcie !== null) {
                 $attrs['link_cur'] = $pcie['cur'];
                 $attrs['link_max'] = $pcie['max'];
@@ -1901,7 +1902,6 @@ final class DiskViewerEndpoint
         $rawById  = [];
         $nameById = [];
         foreach (preg_split('/\r?\n/', $out) as $line) {
-            // seagate prints the hours as "23266 (48 159 0)" and hitachi as "30447h+18m+42.213s", so the number is not always last
             if (!preg_match('/^\s*(\d+)\s+(\S+)\s+0x[0-9a-f]+\s+.*?(\d[\d,]*)(?:h\+\S*|\s*\(.*\))?\s*$/i', $line, $m)) continue;
             $rawById[(int)$m[1]]  = (int)str_replace(',', '', $m[3]);
             $nameById[(int)$m[1]] = $m[2];
@@ -1909,18 +1909,16 @@ final class DiskViewerEndpoint
         if (isset($rawById[9]))   $attrs['age_hours'] = $rawById[9];
         if (isset($rawById[5]))   $attrs['realloc']   = $rawById[5];
         if (isset($rawById[197])) $attrs['pending']   = $rawById[197];
-        if (isset($rawById[199])) $attrs['crc']       = $rawById[199];  // 5 realloc, 197 pending, 199 crc, 9 hours
-        // host writes sit under different ids, names and units per maker; a name we do not know stays n/a instead of a wrong number
+        if (isset($rawById[199])) $attrs['crc']       = $rawById[199];
         foreach ([241, 246, 225] as $id) {
             if (!isset($rawById[$id])) continue;
             $unit = self::writesUnit($nameById[$id] ?? '');
             if ($unit === 0) continue;
             $wr = $rawById[$id] * $unit;
-            if ($wr > 0 && $wr < 5.0e15) $attrs['written'] = $wr;  // 5 PB ceiling, well above any real consumer/prosumer ssd
+            if ($wr > 0 && $wr < 5.0e15) $attrs['written'] = $wr;
             break;
         }
 
-        // current below max means a bad cable or backplane
         if (preg_match('/^SATA Version is:.*?([\d.]+)\s*Gb\/s(?:\s*\(current:\s*([\d.]+)\s*Gb\/s\))?/mi', $out, $lm)) {
             $max = $lm[1];
             $cur = (isset($lm[2]) && $lm[2] !== '') ? $lm[2] : $max;
@@ -1942,10 +1940,9 @@ final class DiskViewerEndpoint
         return $attrs;
     }
 
-    // nvme pcie link from sysfs
     private static function nvmePcieLink(string $devShort): ?array
     {
-        $ctrl = preg_replace('/n\d+$/', '', $devShort);  // nvme0n1 -> nvme0
+        $ctrl = preg_replace('/n\d+$/', '', $devShort);
         if ($ctrl === '' || strpos($ctrl, 'nvme') !== 0) return null;
         $base = '/sys/class/nvme/' . $ctrl . '/device/';
         $curS = trim((string)@file_get_contents($base . 'current_link_speed'));
@@ -1955,7 +1952,6 @@ final class DiskViewerEndpoint
         if ($curS === '' || $curW === '') return null;
 
         $gen = static function (string $s): array {
-            // "8.0 GT/s PCIe" -> gt 8.0, label G3
             $gt = (float)$s;
             $map = ['2.5' => 'G1', '5' => 'G2', '8' => 'G3', '16' => 'G4', '32' => 'G5', '64' => 'G6'];
             $key = rtrim(rtrim(sprintf('%.1f', $gt), '0'), '.');
@@ -1998,7 +1994,6 @@ final class DiskViewerEndpoint
         foreach ((glob('/etc/cron.d/*') ?: []) as $f) {
             if (is_file($f)) { $c = @file_get_contents($f); if (is_string($c)) $cronText .= "\n" . $c; }
         }
-        // cron.d is authoritative; skip stale dynamix scrub lines the spool may still hold
         foreach (['/var/spool/cron/crontabs/root', '/etc/crontab'] as $f) {
             if (!is_file($f)) continue;
             $c = @file_get_contents($f);
@@ -2006,6 +2001,13 @@ final class DiskViewerEndpoint
             foreach (preg_split('/\r?\n/', $c) as $ln) {
                 if (stripos($ln, 'dynamix/scripts/') !== false && stripos($ln, 'scrub') !== false) continue;
                 $cronText .= "\n" . $ln;
+            }
+        }
+
+        $alias = [];
+        foreach ($pools as $name => [$fs, $pool, $mount]) {
+            foreach ([$name, $pool, trim($mount, '/'), $fs === 'zfs' ? self::zpoolName($pool, $mount) : ''] as $a) {
+                if ($a !== '') $alias[strtolower((string)$a)] = $name;
             }
         }
 
@@ -2018,7 +2020,7 @@ final class DiskViewerEndpoint
             $fields = [$m[1], $m[2], $m[3], $m[4], $m[5]];
             $cmd    = $m[6];
 
-            $targets = self::scrubTargetsFromCommand($cmd, $names);
+            $targets = self::scrubTargetsFromCommand($cmd, $alias);
             if (empty($targets)) continue;
             $next = self::cronNextTs($fields, $now);
             if ($next === null) continue;
@@ -2027,23 +2029,19 @@ final class DiskViewerEndpoint
             }
         }
 
-        self::atomicWrite(self::SCRUB_SCHED_CACHE, (string)json_encode(['ts' => $now, 'map' => $sched], JSON_UNESCAPED_SLASHES));
+        self::atomicWrite(self::SCRUB_SCHED_CACHE, self::json(['ts' => $now, 'map' => $sched]));
         return $sched;
     }
 
-    private static function scrubTargetsFromCommand(string $cmd, array $poolNames): array
+    private static function scrubTargetsFromCommand(string $cmd, array $alias): array
     {
         $found = [];
-        $scan = function (string $text) use (&$found, $poolNames) {
+        $scan = function (string $text) use (&$found, $alias) {
 
-            $canon = function (string $cand) use ($poolNames) {
+            $canon = function (string $cand) use ($alias) {
                 $cand = trim($cand);
                 if (stripos($cand, '/mnt/') === 0) $cand = substr($cand, 5);
-                $cand = trim($cand, '/');
-                foreach ($poolNames as $pn) {
-                    if (strcasecmp((string)$pn, $cand) === 0) return $pn;
-                }
-                return null;
+                return $alias[strtolower(trim($cand, '/'))] ?? null;
             };
 
             if (preg_match_all('#(?:zfs|btrfs)_scrub\s+start\s+([^\s;&|]+)#i', $text, $mm)) {
@@ -2085,7 +2083,7 @@ final class DiskViewerEndpoint
         $dowF = $fields[4];
         $dow  = self::cronField($dowF, 0, 7);
         if ($min === null || $hour === null || $dom === null || $mon === null || $dow === null) return null;
-        if (isset($dow[7])) { $dow[0] = true; }  // cron treats 0 and 7 both as sunday
+        if (isset($dow[7])) { $dow[0] = true; }
         $domRestricted = (trim($fields[2]) !== '*');
         $dowRestricted = (trim($dowF) !== '*');
 
@@ -2096,11 +2094,9 @@ final class DiskViewerEndpoint
 
             $domOk = isset($dom[$dm]);
             $dowOk = isset($dow[$dw]);
-            // when both day-of-month and day-of-week are set, cron ORs them
             $dayOk = ($domRestricted && $dowRestricted) ? ($domOk || $dowOk)
                    : (($domRestricted ? $domOk : true) && ($dowRestricted ? $dowOk : true));
 
-            // a bad cron line used to scan a whole year minute by minute
             if (!isset($mon[$mo]) || !$dayOk) {
                 $t = mktime(0, 0, 0, $mo, $dm + 1, (int)date('Y', $t));
                 continue;
@@ -2144,20 +2140,23 @@ final class DiskViewerEndpoint
         return $set ?: null;
     }
 
-    // $awake lists the devices the caller knows are spun up: a miss or stale entry of those is retried after a minute instead of waiting out its ttl
     private static function smartAttrsForDevices(array $devices, array $awake = []): array
     {
         $now = time();
         $awakeMap = array_fill_keys($awake, true);
         $cache = [];
         $raw = @file_get_contents(self::SMART_ATTRS_CACHE);
-        // nothing in ram after a boot, the flash copy carries the last readings over
-        if (!is_string($raw) || $raw === '') $raw = @file_get_contents(self::SMART_ATTRS_FLASH);
+        $fromFlash = !is_string($raw) || $raw === '';
+        if ($fromFlash) $raw = @file_get_contents(self::SMART_ATTRS_FLASH);
         if (is_string($raw) && $raw !== '') {
             $decoded = json_decode($raw, true);
             if (is_array($decoded) && isset($decoded['d']) && is_array($decoded['d'])) {
                 $cache = $decoded['d'];
-                // an older parser's readings stay as last known, expiring them gets a fresh read as soon as the disk is awake
+                if ($fromFlash) {
+                    foreach (array_keys($cache) as $k) {
+                        if (strncmp((string)$k, 'id:', 3) !== 0) unset($cache[$k]);
+                    }
+                }
                 if ((int)($decoded['_ver'] ?? 0) !== self::SMART_ATTRS_VER) {
                     foreach ($cache as &$e) { if (is_array($e)) $e['ts'] = 0; }
                     unset($e);
@@ -2168,13 +2167,19 @@ final class DiskViewerEndpoint
         $result  = [];
         $dirty   = false;
         $learned = false;
-        // the counters hold while a disk sleeps, the temperature does not
         $stale = static fn(array $a): array => array_replace($a, ['temp' => null]);
         foreach (array_unique($devices) as $dev) {
             if ($dev === '') continue;
-            $entry = $cache[$dev] ?? null;
+            $id  = self::byId($dev);
+            $key = $id !== '' ? 'id:' . $id : $dev;
+            if ($key !== $dev && isset($cache[$dev])) {
+                if (!isset($cache[$key])) $cache[$key] = $cache[$dev];
+                unset($cache[$dev]);
+                $dirty = true;
+            }
+            $entry = $cache[$key] ?? null;
             $ttl   = (is_array($entry) && !empty($entry['miss'])) ? self::SMART_MISS_TTL : self::SMART_ATTRS_TTL;
-            if (isset($awakeMap[$dev]) && is_array($entry) && (!empty($entry['miss']) || !empty($entry['stale']))) $ttl = 60;
+            if (isset($awakeMap[$dev]) && is_array($entry) && (!empty($entry['asleep']) || !empty($entry['stale']))) $ttl = 60;
             if (is_array($entry) && isset($entry['ts']) && ($now - (int)$entry['ts']) < $ttl) {
                 $a = $entry['attrs'] ?? null;
                 $result[$dev] = (is_array($a) && !empty($entry['stale'])) ? $stale($a) : $a;
@@ -2184,37 +2189,33 @@ final class DiskViewerEndpoint
             $attrs = self::parseSmartctl($dev);
             if ($attrs === null) {
                 if ($prev !== null) {
-                    $cache[$dev]  = ['ts' => $now, 'attrs' => $prev, 'stale' => true];
+                    $cache[$key]  = ['ts' => $now, 'attrs' => $prev, 'stale' => true];
                     $result[$dev] = $stale($prev);
                 } else {
-                    // without its own ttl a drive that reports nothing gets re-read on every poll
-                    $cache[$dev]  = ['ts' => $now, 'attrs' => null, 'miss' => true];
+                    $cache[$key]  = ['ts' => $now, 'attrs' => null, 'miss' => true] + (isset($awakeMap[$dev]) ? [] : ['asleep' => true]);
                     $result[$dev] = null;
                 }
             } else {
                 if ($prev === null) $learned = true;
-                $cache[$dev]  = ['ts' => $now, 'attrs' => $attrs];
+                $cache[$key]  = ['ts' => $now, 'attrs' => $attrs];
                 $result[$dev] = $attrs;
             }
             $dirty = true;
         }
 
-        if ($dirty) {
-            // otherwise a swapped-out disk sits in the cache forever
+        if ($dirty || ($fromFlash && $cache)) {
             foreach ($cache as $dev => $entry) {
                 if (!is_array($entry) || ($now - (int)($entry['ts'] ?? 0)) > 2592000) unset($cache[$dev]);
             }
-            $payload = (string)json_encode(['_ver' => self::SMART_ATTRS_VER, 'd' => $cache], JSON_UNESCAPED_SLASHES);
-            if ($payload !== '' && $payload !== $raw) {
+            $payload = self::json(['_ver' => self::SMART_ATTRS_VER, 'd' => $cache]);
+            if ($payload !== '' && ($fromFlash || $payload !== $raw)) {
                 self::atomicWrite(self::SMART_ATTRS_CACHE, $payload);
-                // a disk read for the first time is worth a flash write, routine refreshes wait for the array stop
                 if ($learned) self::flushSmartCache();
             }
         }
         return $result;
     }
 
-    // ram copy to flash when it differs: array stop, and the first reading of a disk
     public static function flushSmartCache(): void
     {
         $ram = @file_get_contents(self::SMART_ATTRS_CACHE);
@@ -2223,17 +2224,21 @@ final class DiskViewerEndpoint
         self::atomicWrite(self::SMART_ATTRS_FLASH, $ram);
     }
 
-    // cron entry: read smart from the disks that happen to be awake, so the tool has numbers without spinning anything up
+    private static function isFlash(array $d): bool
+    {
+        return ($d['kind'] ?? '') === 'boot' && ($d['boot_pool'] ?? '') === '';
+    }
+
     public static function collectSmart(): void
     {
         $awake = [];
         foreach (self::devices() as $d) {
-            if (!empty($d['spun']) && !empty($d['device']) && empty($d['not_installed'])) $awake[] = (string)$d['device'];
+            if (!empty($d['spun']) && !empty($d['device']) && empty($d['not_installed']) && !self::isFlash($d)) $awake[] = (string)$d['device'];
         }
         if ($awake) self::smartAttrsForDevices($awake, $awake);
     }
 
-    private static function smartVerdict(?array $a): array
+    private static function smartVerdict(?array $a, bool $acked = false): array
     {
         if (!is_array($a)) return ['', 'na'];
         $age  = $a['age_hours'];
@@ -2247,7 +2252,7 @@ final class DiskViewerEndpoint
         if ($rea !== null && $rea > 0)     return ['Aging', 'warning'];
         if ($wear !== null && $wear >= 90) return ['Replace soon', 'critical'];
         if ($wear !== null && $wear >= 75) return ['Aging', 'warning'];
-        if ($crc !== null && $crc > 100)   return ['Check cable', 'warning'];
+        if ($crc !== null && $crc > 100 && !$acked) return ['Check cable', 'warning'];
         if ($age !== null && $age > 43800) return ['Aging', 'warning'];
         if ($age === null && $rea === null && $pen === null && $crc === null) return ['', 'na'];
         return ['Healthy', 'ok'];
@@ -2268,14 +2273,14 @@ final class DiskViewerEndpoint
                 '%Y' => 'Y', '%y' => 'y',
                 '%m' => 'm', '%-m' => 'n',
                 '%d' => 'd', '%-d' => 'j', '%e' => 'j',
-                '%B' => 'F', '%b' => 'M', '%h' => 'M',
+                '%B' => 'M', '%b' => 'M', '%h' => 'M',
                 '%A' => '', '%a' => '',
                 '%j' => '', '%u' => '', '%w' => '',
             ]);
             $fmt = preg_replace('/%-?\w/', '', $fmt);
         } else {
 
-            $fmt = preg_replace('/[lDNw]/', '', $fmt);
+            $fmt = strtr((string)preg_replace('/[lDNw]/', '', $fmt), 'F', 'M');
         }
 
         $fmt = trim($fmt);
@@ -2298,37 +2303,32 @@ final class DiskViewerEndpoint
 
         $result = [];
         $dirty = false;
-        foreach ($pools as $name => $fs) {
+        foreach ($pools as $name => [$fs, $pool, $mount]) {
             $key = $name . '|' . $fs;
             $entry = $cache[$key] ?? null;
             if (is_array($entry) && isset($entry['ts']) && ($now - (int)$entry['ts']) < self::SCRUB_TTL) {
                 $result[$name] = $entry['data'] ?? null;
                 continue;
             }
-            $data = self::scrubStatus($name, $fs);
+            $data = self::scrubStatus($pool, $fs, $mount);
             $cache[$key] = ['ts' => $now, 'data' => $data];
             $result[$name] = $data;
             $dirty = true;
         }
 
         if ($dirty) {
-            self::atomicWrite(self::SCRUB_CACHE, (string)json_encode($cache, JSON_UNESCAPED_SLASHES));
+            self::atomicWrite(self::SCRUB_CACHE, self::json($cache));
         }
         return $result;
     }
 
-    public static function widgetActive(): bool
+    public static function ownerModel(): array
     {
-        $ts = @file_get_contents(self::HEARTBEAT_FILE);
-        // no heartbeat yet (fresh install, or not rendered since boot): the widget is present, just not loaded.
-        // only a heartbeat that existed and went stale means the widget was removed from the dashboard.
-        if ($ts === false || $ts === '') return true;
-        return (time() - (int)$ts) < self::WIDGET_HEARTBEAT_TTL;
-    }
-
-    public static function generateNonce(): string
-    {
-        return bin2hex(random_bytes(8));
+        $prev = self::$toolMode;
+        self::$toolMode = !DiskViewerOwner::widget();
+        $model = self::buildModel();
+        self::$toolMode = $prev;
+        return $model;
     }
 
     public static function spinDisk(string $name, string $direction): bool
@@ -2337,14 +2337,13 @@ final class DiskViewerEndpoint
         $debug = is_file('/boot/config/plugins/diskviewer/debug');
         $LOG = function (string $msg) use ($debug) {
             if (!$debug) return;
-            @mkdir('/tmp/diskviewer_cache', 0755, true);
+            @mkdir(self::CACHE_DIR, 0755, true);
             @file_put_contents(
-                '/tmp/diskviewer_cache/spin.log',
-                date('Y-m-d H:i:s') . ' ' . $msg . "\n",
+                self::CACHE_DIR . '/spin.log',
+                date('Y-m-d H:i:s') . ' ' . substr((string)preg_replace('/[^\x20-\x7e]/', '?', $msg), 0, 300) . "\n",
                 FILE_APPEND
             );
         };
-        $LOG("ENTER name={$name} direction={$direction}");
 
         if (!in_array($direction, ['up','down'], true)) {
             $LOG("FAIL invalid direction");
@@ -2357,9 +2356,10 @@ final class DiskViewerEndpoint
             if ($d['name'] === $name) { $match = $d; break; }
         }
         if ($match === null) {
-            $LOG("FAIL no match for name={$name}");
+            $LOG("FAIL no device with the requested name");
             return false;
         }
+        $LOG("ENTER name={$name} direction={$direction}");
 
         if (!empty($match['spin_disabled'])) {
             $LOG("FAIL spin_disabled name={$name} kind={$match['kind']} group={$match['group']}");
@@ -2373,7 +2373,6 @@ final class DiskViewerEndpoint
         }
         $LOG("MATCH name={$name} kind={$match['kind']} group={$match['group']} device={$devPath}");
 
-        // devPath comes from devices() but it lands in a shell call, so re-check
         if (!preg_match('#^/dev/[a-zA-Z0-9]+$#', $devPath)
             && !preg_match('#^[a-zA-Z0-9]+$#', $devPath)) {
             $LOG("FAIL devPath sanitize devPath={$devPath}");
@@ -2381,9 +2380,14 @@ final class DiskViewerEndpoint
         }
         if (strpos($devPath, '/dev/') !== 0) $devPath = '/dev/' . $devPath;
 
+        $target = ($match['kind'] === 'unassigned') ? (string)($match['main_dev'] ?? '') : $name;
+        if ($target === '') {
+            $LOG("FAIL no emhttp name for name={$name}");
+            return false;
+        }
+
         $action  = $direction === 'up' ? 'up' : 'down';
-        // emcmd is the only thing that flips array spin state cleanly
-        $emCmd   = 'cmdSpin' . $action . '=' . $name;
+        $emCmd   = 'cmdSpin' . $action . '=' . $target;
         $cmd     = '/usr/local/sbin/emcmd ' . escapeshellarg($emCmd);
         $LOG("EXEC emcmd cmd={$cmd}");
         @exec($cmd . ' >/dev/null 2>/dev/null', $o, $rc);
@@ -2393,10 +2397,12 @@ final class DiskViewerEndpoint
         return $ok;
     }
 
-    // devices the user may hide from the widget and tool: unassigned and single-disk pools, keyed by stable id
-    public static function hideableDevices(): array
+    public static function hideableDevices(bool $tool = false): array
     {
+        $prev = self::$toolMode;
+        self::$toolMode = $tool;
         $devices = self::devices();
+        self::$toolMode = $prev;
         $count   = [];
         foreach ($devices as $d) { $g = (string)($d['group'] ?? ''); $count[$g] = ($count[$g] ?? 0) + 1; }
         $out = [];
@@ -2432,29 +2438,13 @@ final class DiskViewerEndpoint
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
 
-        $action = (string)($_GET['action'] ?? 'state');
+        $tool = self::param($_GET, 'tool') === '1';
         try {
-            switch ($action) {
+            switch (self::param($_GET, 'action', 'state')) {
                 case 'state':
                     $model = self::buildModel();
-                    self::writeHeaderCache($model);
-
-                    @mkdir('/tmp/diskviewer_cache', 0755, true);
-                    @file_put_contents(self::HEARTBEAT_FILE, (string)time());
-                    $model['csrf'] = self::currentCsrf();
-                    echo json_encode($model, JSON_UNESCAPED_SLASHES);
-                    return;
-
-                case 'header':
-                    $model = self::buildModel();
-                    self::writeHeaderCache($model);
-                    echo json_encode([
-                        'count'           => $model['critical_count'],
-                        'names'           => $model['critical_names'],
-                        'temp_severity'   => $model['temp_severity']   ?? 'ok',
-                        'health_severity' => $model['health_severity'] ?? 'ok',
-                        'util_severity'   => $model['util_severity']   ?? 'ok',
-                    ], JSON_UNESCAPED_SLASHES);
+                    if (DiskViewerOwner::widget()) self::writeHeaderCache($model);
+                    echo self::json($model);
                     return;
 
                 case 'tool_overview':
@@ -2462,31 +2452,26 @@ final class DiskViewerEndpoint
                     self::$toolMode = true;
                     $model = self::buildModel();
                     self::$toolMode = false;
+                    if (!DiskViewerOwner::widget()) self::writeHeaderCache($model);
 
                     $devList   = [];
                     $awakeList = [];
                     $poolMap   = [];
                     foreach (($model['sections'] ?? []) as $sec) {
+                        $boot = ($sec['id'] ?? '') === 'boot';
                         foreach (($sec['tiles'] ?? []) as $t) {
-                            if (!empty($t['is_summary'])) {
-
-                                $fs = strtolower((string)($t['fs'] ?? ''));
-                                if (($fs === 'btrfs' || $fs === 'zfs') && !empty($t['name'])) {
-                                    $poolMap[(string)$t['name']] = $fs;
-                                }
-                                continue;
+                            $fs = strtolower((string)($t['fs'] ?? ''));
+                            if (($fs === 'btrfs' || $fs === 'zfs') && !empty($t['name'])
+                                && (!empty($t['is_summary']) || (empty($t['is_parity']) && empty($t['is_pool_member'])))) {
+                                $pool = ($boot && ($t['boot_pool'] ?? '') !== '') ? (string)$t['boot_pool'] : (string)$t['name'];
+                                $poolMap[(string)$t['name']] = [$fs, $pool, $boot ? '/boot' : ''];
                             }
+                            if (!empty($t['is_summary'])) continue;
+
                             $dev = (string)($t['device'] ?? '');
-                            if ($dev !== '') {
+                            if ($dev !== '' && !self::isFlash($t)) {
                                 $devList[] = $dev;
                                 if (!empty($t['spun'])) $awakeList[] = $dev;
-                            }
-
-                            if (empty($t['is_parity']) && empty($t['is_pool_member'])) {
-                                $fs = strtolower((string)($t['fs'] ?? ''));
-                                if (($fs === 'btrfs' || $fs === 'zfs') && !empty($t['name'])) {
-                                    $poolMap[(string)$t['name']] = $fs;
-                                }
                             }
                         }
                     }
@@ -2517,7 +2502,8 @@ final class DiskViewerEndpoint
                                 $dev = (string)($tRef['device'] ?? '');
                                 $attrs = $smartMap[$dev] ?? null;
                                 $tRef['smart_attrs'] = $attrs;
-                                [$vLabel, $vSev] = self::smartVerdict($attrs);
+                                $tRef['crc_ack'] = self::smartAcked((string)(($tRef['kind'] ?? '') === 'unassigned' ? ($tRef['main_dev'] ?? '') : ($tRef['name'] ?? '')));
+                                [$vLabel, $vSev] = self::smartVerdict($attrs, $tRef['crc_ack']);
                                 $tRef['verdict'] = $vLabel;
                                 $tRef['verdict_sev'] = $vSev;
                             }
@@ -2580,17 +2566,16 @@ final class DiskViewerEndpoint
                         'missing_count' => (int)($model['missing_devices'] ?? 0),
                         'temp_unit'     => $model['cfg']['temp_unit'] ?? 'C',
                     ];
-                    $model['csrf'] = self::currentCsrf();
-                    echo json_encode($model, JSON_UNESCAPED_SLASHES);
+                    echo self::json($model);
                     return;
 
                 case 'speeds':
 
-                    // tool poll: live + tool overlay; widget act=1: live only
-                    if (($_GET['tool'] ?? '') === '1') { self::$toolMode = true; self::$activityLive = true; }
-                    elseif (($_GET['act'] ?? '') === '1') { self::$activityLive = true; }
+                    self::$toolMode     = $tool;
+                    self::$activityLive = $tool || self::param($_GET, 'act') === '1';
+                    self::$light = true;
                     $devs = self::devices();
-                    self::$toolMode = false; self::$activityLive = false;
+                    self::$toolMode = false; self::$activityLive = false; self::$light = false;
                     $out = [];
                     foreach ($devs as $d) {
                         $out[] = [
@@ -2604,33 +2589,32 @@ final class DiskViewerEndpoint
                             'rotational' => (string)($d['rotational'] ?? ''),
                         ];
                     }
-                    echo json_encode($out, JSON_UNESCAPED_SLASHES);
+                    echo self::json($out);
                     return;
 
                 case 'spin':
 
                     if (!self::validateCsrf()) {
                         http_response_code(403);
-                        echo json_encode(['ok' => false, 'error' => 'bad csrf token', 'csrf' => self::currentCsrf()]);
+                        echo json_encode(['ok' => false, 'error' => 'bad csrf token']);
                         return;
                     }
+                    self::$toolMode = $tool;
                     $cfgAll = self::config();
                     if (empty($cfgAll['enable_spin_button'])) {
                         echo json_encode(['ok' => false, 'error' => 'spin button disabled in settings']);
                         return;
                     }
-                    $name = (string)($_POST['name'] ?? '');
-                    $dir  = (string)($_POST['direction'] ?? '');
+                    $dir = self::param($_POST, 'direction');
                     if (!in_array($dir, ['up','down'], true)) {
                         echo json_encode(['ok' => false, 'error' => 'invalid direction']);
                         return;
                     }
-                    $ok = self::spinDisk($name, $dir);
-                    echo json_encode(['ok' => (bool)$ok]);
+                    echo json_encode(['ok' => self::spinDisk(self::param($_POST, 'name'), $dir)]);
                     return;
 
                 case 'hideable':
-                    echo json_encode(self::hideableDevices(), JSON_UNESCAPED_SLASHES);
+                    echo self::json(self::hideableDevices($tool));
                     return;
 
                 default:

@@ -5,15 +5,12 @@
 # License: GPLv3
 # =========================================================================
 
-# warm the cache on array start so the header badge populates quickly
 (
-    while ! mountpoint -q /mnt/user 2>/dev/null; do
-        sleep 5
-    done
     sleep 5
+    API=/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php
+    [[ -f "$API" ]] || exit 0
     mkdir -p /tmp/diskviewer_cache
     chmod 755 /tmp/diskviewer_cache
-    php -r "require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php'; DiskViewerEndpoint::writeHeaderCache(DiskViewerEndpoint::buildModel());" >/dev/null 2>&1
-    # every disk is awake right after a start, the best moment to fill the smart cache
-    php -r "require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php'; DiskViewerEndpoint::collectSmart();" >/dev/null 2>&1
+    php -r "require_once '$API'; DiskViewerEndpoint::writeHeaderCache(DiskViewerEndpoint::ownerModel());" >/dev/null 2>&1
+    php -r "require_once '$API'; DiskViewerEndpoint::collectSmart();" >/dev/null 2>&1
 ) &
