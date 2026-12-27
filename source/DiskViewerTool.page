@@ -8,11 +8,13 @@ Title="Disk Viewer"
 <?php
 /* ============================================================================
    DISK VIEWER
-   Copyright (C) 2026 Lazaros Chalkidis
+   Copyright (C) 2026-27 Lazaros Chalkidis
    License: GPLv3
    ========================================================================= */
 
 require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php';
+require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_i18n.php';
+dv_i18n_init($locale ?? '');
 
 $dvt_asset_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-tool.js');
 if ($dvt_asset_ver === '') $dvt_asset_ver = date('YmdHis');
@@ -38,9 +40,9 @@ $tool_config_json = DiskViewerEndpoint::json(['csrfToken' => DiskViewerEndpoint:
         </div>
         <div class="dvt-header__right">
           <div class="dvt-header__icons">
-            <a href="/Settings/DiskViewerSettings" title="Settings"><i class="fa fa-cog" aria-hidden="true"></i></a>
+            <a href="/Settings/DiskViewerSettings" title="<?= dv_e('Settings') ?>"><i class="fa fa-cog" aria-hidden="true"></i></a>
           </div>
-          <div class="dvt-status" id="dvt-status" role="status" aria-label="Disk warnings" hidden></div>
+          <div class="dvt-status" id="dvt-status" role="status" aria-label="<?= dv_e('Disk warnings') ?>" hidden></div>
         </div>
       </div>
 
@@ -53,6 +55,7 @@ $tool_config_json = DiskViewerEndpoint::json(['csrfToken' => DiskViewerEndpoint:
 
 </div>
 
+<?= dv_i18n_script() ?>
 <script defer src="/plugins/diskviewer/js/diskviewer-theme.js?v=<?= $dvt_asset_ver ?>"></script>
 <script defer src="/plugins/diskviewer/js/diskviewer-tool.js?v=<?= $dvt_asset_ver ?>"></script>
 

@@ -40,15 +40,19 @@ with its name, the number of devices and the kind of redundancy:
 
 ![The Dashboard tile](mockups/02-the-tile.svg)
 
-In a group of several disks the first row is its total: the size, the free
-and the used space of the whole group, its speeds added together and the
-worst thumb among its disks. The disks follow. In a pool they are called
+In ARRAY and in a pool of several disks the first row is the total: the size,
+the free and the used space of the whole group, its speeds added together and
+the worst thumb among its disks. The disks follow. In a pool they are called
 Device 1, Device 2 and so on. Parity disks and the members of a pool show no
-Free or Used of their own, the space belongs to the group.
+Free or Used of their own, the space belongs to the group. A disk without a
+mounted filesystem, for example one that Unraid calls unmountable, shows only
+its size and is left out of the total. POOL and UNASSIGNED have no total,
+each disk there stands on its own.
 
 The icon in front of a name says what the row is. A bolt is a disk that can
 spin down, lit while it spins and grey while it sleeps. A chip is an NVMe
-drive. A stack marks a total row and the boot device.
+drive. A stack marks a total row and the boot device. A disk that is missing
+has no icon.
 
 Hover a disk name for its identification, the model and serial number with
 the device name, as in the Identification column of Unraid's Main page. The
@@ -56,6 +60,7 @@ cog at the end of a row opens that disk's page in Unraid.
 
 The handle under the list makes it shorter. Drag it up and the list keeps its
 first rows in view and scrolls for the rest, drag it down to get them back.
+With the keyboard, Tab goes to the handle and the up and down arrows move it.
 **Drag step size (disks)** sets how many rows one step takes, and the height
 is remembered in that browser.
 
@@ -65,8 +70,9 @@ Temp, then Free and the thumb.
 The tile refreshes by itself, every 20 seconds unless you set another
 interval from 5 to 100. The speeds move every 2 seconds. Everything stops
 while the browser tab is in the background and while the tile is closed, and
-catches up the moment you come back. With **Automatic refresh** off nothing
-moves until you press the refresh icon in the header.
+catches up the moment you come back. With **Automatic refresh** off the tile
+updates only when you press the refresh icon in its header or come back to
+the browser tab.
 
 If the server stops answering, the line under the title says so, for example
 "No response since 14:02", and the rows keep their last values.
@@ -77,8 +83,9 @@ Under the buttons of the tile, and in the same place on the Tools page, a bar
 holds four symbols: disk errors, temperature, SMART and used space. They are
 dimmed while all is well. When a disk crosses a limit its symbol lights up,
 amber for a warning and red for critical, with the number of disks behind
-it. Hover it for the list. Disk errors count as a warning there, whatever
-their number.
+it. Hover it for the list. A disk of a pool is listed with the pool in front,
+as in "CACHE DEVICE 1", and the used space of a pool once, under the name of
+the pool. Disk errors count as a warning there, whatever their number.
 
 ![The status bar and the header icon](mockups/03-status-bar-and-header-icon.svg)
 
@@ -94,7 +101,10 @@ when a disk has errors, and the thermometer blinks when a disk is 10% or more
 above its critical temperature. Hover the icon for the list of what is wrong,
 or for "All disks are OK". A click opens Main, the Dashboard, the Tools page
 or the settings, whichever you chose under **Click action**. The icon is
-refreshed every 30 seconds.
+refreshed every 30 seconds. When no answer comes, the thermometer, the thumb
+and the percent sign turn grey and the tooltip says since when, as in "No
+response since 14:02", with the last known list under it. The next answer
+brings the colours back.
 
 The header icon reports what the tile shows. A group you hid, or a device you
 switched off under Device visibility, is left out of it. It belongs to the
@@ -128,9 +138,9 @@ stays as loaded until you reload the page.
 | FS | The filesystem, on total rows, single-disk pools and the boot device. "mixed" means the disks of the group do not all use the same one. |
 | Size | Capacity in decimal units, so a disk sold as 8 TB reads 8 TB. A rounded figure has the exact one in a tooltip. |
 | Free | Free space of the filesystem. |
-| Used | Used space and its share of the size, with a bar. |
-| Speed | Data read and written per second, added together. The arrow follows the larger of the two: green and pointing up for reading, red and pointing down for writing. |
-| I/O % | The share of time the disk was busy since the previous reading, with a bar. At 100% it had work to do the whole time. |
+| Used | Used space and its share of used and free space together, with a bar. |
+| Speed | Data read and written per second, added together. The arrow follows the larger of the two: green and pointing up for reading, red and pointing down for writing. A total row compares all that its disks read with all that they write. |
+| I/O % | The share of time the disk was busy since the previous reading, with a bar. At 100% it had work to do the whole time. Empty for a moment when the previous reading is more than five minutes old. |
 | Temp | The temperature Unraid reports, in the unit set in Unraid's Display Settings. The limits that apply to the disk are in a tooltip. |
 | Health, H in the tile | The thumb of Unraid's own SMART check. See Health and Verdict below. |
 | Settings, S in the tile | The cog that opens the disk's page in Unraid. |
@@ -163,7 +173,7 @@ log.
 | Column | What is counted | How to read it |
 |--------|-----------------|----------------|
 | Written | All the data written to the drive in its life. | A figure to know, not one to judge by. Many hard disks do not report it and show n/a. |
-| Errors | The count in the Errors column of Unraid's Main page. For a device of a btrfs or ZFS pool, the pool's own error counters for that device, added together. | 0 is the only good value. Anything else means Unraid or the pool had trouble reading or writing that disk. |
+| Errors | The count in the Errors column of Unraid's Main page. For a device of a btrfs or ZFS pool, the pool's own error counters for that device are added to it. | 0 is the only good value. Anything else means Unraid or the pool had trouble reading or writing that disk. |
 | Age/Hours | Power-on hours (attribute 9), also as years of 8760 hours. "3.5 y / 30.500 h" is 30500 hours, the dot separates the thousands. | Not coloured. Past 43800 hours, five years, the verdict turns to Aging. |
 | Realloc | Reallocated sectors (attribute 5): bad sectors the drive has replaced with spare ones. | 0 on a healthy disk. A count that keeps growing means the surface is failing. n/a on NVMe. |
 | Pending | Sectors the drive could not read and has not replaced yet (attribute 197). On NVMe the column carries Media and Data Integrity Errors. | 0 on a healthy disk. Any other number is data the drive cannot read right now. |
@@ -191,16 +201,22 @@ rule that fits decides.
 Replace soon is red, Aging and Check cable are amber, Healthy is green. A row
 without SMART readings has no verdict.
 
+A disk can be awake and give no readings any more, behind a USB adapter for
+example. Its row keeps the last ones. Once they are more than a day old their
+green turns plain, and a line under the verdict says when they were taken, as
+in "read 13-11-2026". Amber and red stay as they are.
+
 ### The scrub columns
 
 A scrub belongs to a pool, so these three sit on the total row of a pool, or
-on the row of a single-disk pool. They read n/a where the filesystem is not
-btrfs or ZFS, and they are empty on the rows of member disks.
+on the row of a single-disk pool. They read n/a on the ARRAY row and where the
+filesystem is not btrfs or ZFS, and they are empty on the rows of member
+disks.
 
 | Column | What it shows |
 |--------|---------------|
 | Last scrub | The day of the last scrub, in Unraid's date format, or "today". "no scrub" when the pool never had one. |
-| Next scrub | The next run of a scheduled scrub: the schedule set for the pool in Unraid, or a cron job or user script of your own that scrubs it. "today" and "tomorrow" follow the calendar, then come "in 6 days" and, from 60 days on, "in 3 mo". "soon" when its time has come. "no schedule" when there is none. |
+| Next scrub | The next run of a scheduled scrub: the schedule set for the pool in Unraid, or a cron job or user script of your own that scrubs it. "today" and "tomorrow" follow the calendar, then come "in 6 days" and, from 60 days on, "in 3 mo". "soon" when its time has come. "no schedule" when none was found: the job or script has to name the pool, or its folder under /mnt, in so many words. |
 | Frag | ZFS only: the fragmentation of the pool, as `zpool list` reports it. |
 
 ### Words in place of a number
@@ -211,6 +227,9 @@ btrfs or ZFS, and they are empty on the rows of member disks.
 | idle | The disk spins and no data is moving. |
 | n/a | The value does not exist for this disk: the drive does not report it, or the column does not apply to it. |
 | NOT INSTALLED or MISSING | A disk that is assigned in Unraid and is not there. |
+| WARNING | In the SMART list of the status bar and in the list of the header icon: the thumb of that disk is amber. |
+| FAILED | In the same lists: its thumb is red, most often because its SMART health check failed. |
+| DISABLED | In the same lists: Unraid has disabled the disk, so its thumb is red. |
 
 ## Health and Verdict
 
@@ -219,13 +238,18 @@ The thumb and the verdict can disagree, because they come from two places.
 The thumb is Unraid's opinion, the one its own Dashboard shows. It is red and
 points down when Unraid has disabled the disk or marks it with a red ball,
 and when the drive's SMART health check fails. It is amber when Unraid marks
-the disk with a yellow ball, and when one of the attributes Unraid monitors
-has a count above 0. Unless you changed the list in Unraid, those are
-reallocated sectors, reported uncorrectable errors, pending sectors, offline
+the disk with a yellow ball, as it does while parity is being built or a disk
+is being rebuilt, and when one of the attributes Unraid monitors has a count
+above 0. Unless you changed the list in Unraid, those are reallocated
+sectors, reported uncorrectable errors, pending sectors, offline
 uncorrectable sectors and CRC errors. An amber thumb of that second kind goes
 back to green once you acknowledge the warning: on Unraid's Dashboard, click
-the thumb of the disk and choose Acknowledge. Grey means there is no SMART
-data for the disk.
+the thumb of the disk and choose Acknowledge.
+
+A disk that gives no SMART data keeps a green thumb, as it does on Unraid's
+Dashboard. So green says that nothing bad was reported, not that the disk was
+checked. The Tools page shows the difference: a disk without SMART data reads
+n/a under Verdict.
 
 The verdict is the plugin's opinion, worked out from the numbers of the row
 with the rules in the table above. Acknowledging a disk in Unraid changes one
@@ -237,7 +261,8 @@ green thumb and still reads Replace soon. And an NVMe drive at 78% wear reads
 Aging next to a green thumb, since its own health check still passes.
 
 One case is different. An unassigned device that Unraid keeps no SMART state
-for takes its thumb from the verdict.
+for takes its thumb from the verdict. When it has no SMART data at all, the
+thumb is grey.
 
 ## Spinning disks up and down
 
@@ -256,7 +281,9 @@ The pair of buttons on the POOL heading does the same for every disk of that
 group, one after the other: the first spins them up, the second down.
 
 The plugin does not touch the disk itself, it asks Unraid to spin it. If that
-fails, the row says "Spin failed" with the reason for a few seconds.
+fails, the row says "Spin failed" with the reason for a few seconds. After a
+click on the POOL heading a message names the disks that failed, as in "Spin
+down failed for 2 of 3: MEDIA, SCRATCH".
 
 ## Sleeping disks
 
@@ -266,18 +293,19 @@ its SMART columns keep the readings taken while it was last awake.
 
 Those readings are collected in two ways. The Tools page reads a disk that is
 awake at most once an hour. And every 15 minutes a small job in the
-background reads the disks that happen to be awake, so the columns fill up
-without the page ever being opened. A disk that has been asleep ever since
-the plugin was installed shows "sleep" in its SMART columns until something
-else wakes it.
+background reads the disks of the tile and of the Tools page that happen to
+be awake, so the columns fill up without the page ever being opened. A disk
+that has been asleep ever since the plugin was installed shows "sleep" in its
+SMART columns until something else wakes it.
 
 The USB flash drive of the boot device has no SMART values and is never
-asked. Any other drive that is awake and gives none is asked again every 15
-minutes.
+asked. Any other drive that is awake and never gave any is asked again every
+15 minutes. One that gave them and stopped is asked every minute while the
+Tools page is open.
 
 The readings are kept in memory and copied to the flash drive when the array
-stops, so they are back after a reboot. Each one is stored under the model
-and serial number of its disk, not under its drive letter, and a disk that is
+stops, so they are back after a reboot. Each one is stored under the disk's
+own id, such as its WWN, and not under its drive letter, and a disk that is
 gone is dropped after 30 days.
 
 ## Choosing what is shown
@@ -288,17 +316,20 @@ single-disk pools, **Unassigned section** and **Boot device**. The last two
 start off.
 
 Unassigned devices are found without any other plugin, and each is listed
-under the label of its filesystem, or under its model when it has none. One
-that is not mounted shows its size and no Free or Used. The Unassigned
-Devices plugin is the way to mount them.
+under the label of its filesystem, or under its model when it has none. If
+another disk has that name too, the name Unraid gives the device goes in
+front, as in "DEV 2 (ST3000DM001)". One that is not mounted shows its size
+and no Free or Used. The Unassigned Devices plugin is the way to mount them.
 
 The boot device is the USB flash drive, or the internal boot pool on a server
 that has one.
 
 **Missing disks** keeps a row for a disk that is assigned in Unraid and is
 not there, marked "NOT INSTALLED or MISSING", and the line under the title
-counts it, as in "1 Not installed". Leave it on unless a slot is empty on
-purpose.
+counts it, as in "1 Not installed". It counts as critical: the SMART symbol
+of the status bar turns red and the thumb of the header icon points down.
+With the switch off the row and the warnings go away, so leave it on unless a
+slot is empty on purpose.
 
 **Device visibility** hides single devices. Every single-disk pool has a
 switch there, and so has every unassigned device once **Unassigned section**
@@ -332,19 +363,27 @@ Used space follows **Space severity highlighting**:
   status bar and the header icon stays quiet. It is meant for arrays that are
   filled one disk at a time on purpose.
 
+The percentage is rounded to a whole number before it is compared, as on
+Unraid's Dashboard, so with a limit of 90 a disk at 89.50% is red already.
+Total rows and the lists of the status bar and of the header icon go by the
+same number. With Inherit the total of a pool with several disks follows the
+pair set on the pool's own page, and the ARRAY total the defaults.
+
 A word on choosing the two figures in GB. Unraid stops picking a disk for new
 files once its free space is under the **Minimum free space** of the share,
 and the last file may take it a little further. Limits above that figure stay
 lit on every full disk. For full disks to stay plain, set both under it by
 more than the size of your largest files.
 
-Temperature always follows Unraid: the limits on the disk's own page, then
-for an NVMe drive the ones its controller reports, then the SSD defaults for
-a solid state drive, then the general defaults under Settings > Disk
-Settings. A limit of 0 switches that colour off, as it does in Unraid. The
-two limits are picked one by one, so a disk can have a warning of its own
-and a default critical. Hover a temperature, in the tile or on the Tools
-page, for the two limits of that disk and where each one comes from.
+Temperature follows Unraid: the limits on the disk's own page, then for an
+NVMe drive the ones its controller reports, then the SSD defaults for a solid
+state drive, then the general defaults under Settings > Disk Settings. When
+the controller of an NVMe drive does not answer, Unraid shows no colour for
+it. Here the SSD defaults apply. A limit you set to 0 switches that colour
+off, as it does in Unraid. The two limits are picked one by one, so a disk
+can have a warning of its own and a default critical. Hover a temperature, in
+the tile or on the Tools page, for the two limits of that disk and where each
+one comes from.
 
 Disk activity has a pair of its own, **Activity warning %** and **Activity
 critical %**, 95 and 98 at first. They colour the bar of spinning disks only.
@@ -357,6 +396,12 @@ limit.
 
 Both places follow the Unraid theme, light on White and Azure and dark on the
 rest.
+
+They follow the language too, the one set under Settings > Display Settings.
+The plugin comes in English, German, Greek, French, Italian and Spanish, and
+shows English for any other. The names of disks and pools, the units and the
+SMART terms are the same in all of them. This guide uses the English names of
+the settings.
 
 **Font size** makes the disk rows of a page smaller or larger. Headings stay
 as they are.
@@ -374,8 +419,9 @@ ever asks of a disk is to spin up or down when you click a bolt.
 
 Most of what it shows is Unraid's own picture of the server: the state Unraid
 keeps in memory, its settings and the disk counters of the system. On top of
-that it runs `smartctl` on disks that are awake, and the status commands of
-`btrfs`, `zpool` and `nvme`, which report and change nothing.
+that it runs `smartctl`, with the option that leaves a sleeping disk asleep,
+and the status commands of `btrfs`, `zpool` and `nvme`, which report and
+change nothing.
 
 What it writes is small:
 

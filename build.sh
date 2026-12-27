@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # DISK VIEWER
-# Copyright (C) 2026 Lazaros Chalkidis
+# Copyright (C) 2026-27 Lazaros Chalkidis
 # License: GPLv3
 # =========================================================================
 
@@ -274,12 +274,14 @@ if grep -qs "mdState=\"STARTED\"" /var/local/emhttp/var.ini; then
 fi
 
 /usr/local/emhttp/plugins/&name;/scripts/cron_register.sh
+JOB=\$?
 
 echo ""
 echo "----------------------------------------------------"
 echo " &name; (&branch; build) installed successfully."
 echo " Version : &version;"
 echo " Settings: Settings > Disk Viewer Settings"
+if [ "\$JOB" -ne 0 ]; then echo " Warning : background SMART job not registered, the next boot tries again"; fi
 echo "----------------------------------------------------"
 echo ""
 </INLINE>

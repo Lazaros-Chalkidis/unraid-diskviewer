@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ============================================================================
 # DISK VIEWER
-# Copyright (C) 2026 Lazaros Chalkidis
+# Copyright (C) 2026-27 Lazaros Chalkidis
 # License: GPLv3
 # =========================================================================
 
@@ -15,7 +15,7 @@ MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
 BG, PANEL, ROW = '#1a1a1a', '#242424', '#2e2e2e'
 BORDER = 'rgba(255,255,255,.10)'
 BORDER2 = 'rgba(255,255,255,.18)'
-T85, T65, T45, T30, T18 = (f'rgba(255,255,255,{a})' for a in ('.85', '.65', '.45', '.30', '.18'))
+T85, T65, T55, T45, T18 = (f'rgba(255,255,255,{a})' for a in ('.85', '.65', '.55', '.45', '.18'))
 BLUE = '#42a5f5'
 ACCENT = '#f47d42'
 YELLOW = '#ffb300'
@@ -117,7 +117,7 @@ class Svg:
     def toggle(self, x, y, on=True):
         self.rect(x, y, 22, 11, rx=5.5, fill='rgba(244,125,66,.85)' if on else 'rgba(255,255,255,.14)', stroke=None)
         self.circle(x + (16.5 if on else 5.5), y + 5.5, 3.8, fill='#ffffff' if on else T65)
-        return self.text(x + 30, y + 9, 'Enabled' if on else 'Disabled', fill=OK if on else T45, size=9.5)
+        return self.text(x + 30, y + 9, 'Enabled' if on else 'Disabled', fill=OK if on else T55, size=9.5)
 
     def cog(self, x, y, color=T65):
         self.circle(x, y, 3.2, stroke=color, sw=1.3)
@@ -164,15 +164,15 @@ def used(s, x, w, y, amount, pct, color=OK):
     s.rect(x, y + 15, w, 2.6, rx=1.3, fill='rgba(255,255,255,.10)', stroke=None)
     s.rect(x, y + 15, w * pct / 100, 2.6, rx=1.3, fill=color, stroke=None)
 
-def speed(s, x, w, y, what, busy=None, bar=OK):
+def speed(s, x, w, y, what, busy=None, bar=OK, plain=False):
     if what in ('sleep', 'idle'):
-        return s.text(x + w - 30, y + 13.5, what, fill=T30, size=9, anchor='end', italic=True)
+        return s.text(x + w - 30, y + 13.5, what, fill=T55, size=9, anchor='end', italic=True)
     reading, amount = what
     end = x + w - (30 if busy is not None else 0)
     s.text(end, y + (10.5 if busy is not None else 13.5), amount, size=9, anchor='end', mono=True)
     s.tri(end - len(amount) * 9 * CH - 7, y + (7.2 if busy is not None else 10.2), up=reading, color=OK if reading else BAR_CRIT)
     if busy is not None:
-        s.text(x + w, y + 10.5, f'{busy}%', fill={OK: T65, BLUE: BLUE, BAR_WARN: WARN, BAR_CRIT: CRIT}[bar], size=9, anchor='end', mono=True)
+        s.text(x + w, y + 10.5, f'{busy}%', fill=T65 if plain else {OK: T65, BLUE: BLUE, BAR_WARN: WARN, BAR_CRIT: CRIT}[bar], size=9, anchor='end', mono=True)
         s.rect(x, y + 15, w, 2.6, rx=1.3, fill='rgba(255,255,255,.10)', stroke=None)
         s.rect(x, y + 15, w * busy / 100, 2.6, rx=1.3, fill=bar, stroke=None)
 
@@ -184,7 +184,7 @@ def lead(s, x, y, kind, color):
         s.glyph(x, y, BOLT, 10, color)
 
 def section(s, x, y, label, w=752, bulk=False):
-    s.text(x + 8, y + 11, label, fill=T45, size=8.5, weight='600', ls=0.5)
+    s.text(x + 8, y + 11, label, fill=T55, size=8.5, weight='600', ls=0.5)
     if bulk:
         for i, up in enumerate((True, False)):
             bx = x + w - 62 + i * 30
@@ -195,13 +195,13 @@ def section(s, x, y, label, w=752, bulk=False):
 def tile_row(s, y, bg, kind, color, name, size='', fmt='', free='', use=None, spd=None, temp=None, thumb=OK, gear=True, bold=False):
     s.rect(14.5, y, 751, 22, rx=0, fill=bg, stroke=None)
     lead(s, 34, y + 11, kind, color)
-    s.text(52, y + 14.5, name, fill=T85 if color != T30 or kind != 'bolt' else T65, size=9.5, mono=True, weight='700' if bold else 'normal')
+    s.text(52, y + 14.5, name, fill=T85 if color != T45 or kind != 'bolt' else T65, size=9.5, mono=True, weight='700' if bold else 'normal')
     if fmt: s.fs(196, y + 11, fmt)
     if size: s.text(226, y + 14.5, size, size=9.5, mono=True, weight='700' if bold else 'normal')
     if free: s.text(288, y + 14.5, free, size=9.5, mono=True, weight='700' if bold else 'normal')
     if use: used(s, 372, 124, y, *use)
     if spd: speed(s, 520, 124, y, *spd)
-    if temp == 'sleep': s.text(694, y + 14.5, 'sleep', fill=T30, size=9, anchor='end', italic=True)
+    if temp == 'sleep': s.text(694, y + 14.5, 'sleep', fill=T55, size=9, anchor='end', italic=True)
     elif temp: s.text(694, y + 14.5, temp[0], fill=temp[1], size=9.5, anchor='end', mono=True, weight='700')
     if thumb: s.glyph(716, y + 11, THUMB_DOWN if thumb == CRIT else THUMB_UP, 10, thumb)
     if gear: s.cog(746, y + 11, T45)
@@ -229,26 +229,26 @@ s = Svg(322, 'The Dashboard tile')
 s.panel(14, 14, 752, 248)
 s.logo(26, 22)
 s.text(62, 34, 'DISK VIEWER', size=12.5, weight='700')
-s.spans(62, 48, [('Total ', T45), ('5', T85, '700'), (' Devices', T45)])
+s.spans(62, 48, [('Total ', T55), ('5', T85, '700'), (' Devices', T55)])
 for i, hx in enumerate((693.5, 718.5, 743.5)):
     s.rect(hx - 10.5, 20, 21, 21)
     (s.refresh, s.drive, s.cog)[i](hx, 30.5)
 status_bar(s, 754, 46, [(TRIANGLE, '', T18), (THERMO, '1', WARN), (THUMB_DOWN, '', T18), (GAUGE, '1', CRIT)])
-head_cells(s, 70, [(52, 'DISK', 'start', T45), (196, 'FS', 'middle', T45), (226, 'SIZE', 'start', T45), (288, 'FREE', 'start', T45), (434, 'USED', 'middle', CRIT),
-                   (582, 'SPEED - I/O', 'middle', T45), (694, 'TEMP', 'end', WARN), (716, 'H', 'middle', T45), (746, 'S', 'middle', T45)])
+head_cells(s, 70, [(52, 'DISK', 'start', T55), (196, 'FS', 'middle', T55), (226, 'SIZE', 'start', T55), (288, 'FREE', 'start', T55), (434, 'USED', 'middle', CRIT),
+                   (582, 'SPEED - I/O', 'middle', T55), (694, 'TEMP', 'end', WARN), (716, 'H', 'middle', T55), (746, 'S', 'middle', T55)])
 section(s, 14, 89, 'ARRAY · DEVICES 4 · RAID 4')
 tile_row(s, 105, SUMMARY, 'stack', T65, 'ARRAY', '24 TB', 'XFS', '8.32 TB', ('15.68 TB', 65.33), ((True, '200 MB/s'),), gear=False, bold=True)
 tile_row(s, 127, MEMBER, 'bolt', OK, 'PARITY', '8 TB', spd=((False, '50 MB/s'), 40), temp=('34°C', OK))
 tile_row(s, 149, MEMBER, 'bolt', OK, 'DISK1', '8 TB', free='3.04 TB', use=('4.96 TB', 62.00), spd=((True, '100 MB/s'), 80), temp=('36°C', OK))
 tile_row(s, 171, MEMBER, 'bolt', OK, 'DISK2', '8 TB', free='559.86 GB', use=('7.44 TB', 93.00, BAR_CRIT), spd=((False, '50 MB/s'), 97, BAR_WARN), temp=('47°C', WARN))
-tile_row(s, 193, MEMBER, 'bolt', T30, 'DISK3', '8 TB', free='4.72 TB', use=('3.28 TB', 41.00), spd=('sleep',), temp='sleep')
+tile_row(s, 193, MEMBER, 'bolt', T45, 'DISK3', '8 TB', free='4.72 TB', use=('3.28 TB', 41.00), spd=('sleep',), temp='sleep')
 section(s, 14, 217, 'POOL · DEVICE 1', bulk=True)
 tile_row(s, 233, ZEBRA[0], 'bolt', OK, 'SCRATCH', '500 GB', 'XFS', '400.00 GB', ('100.00 GB', 20.00), ('idle',), ('30°C', OK))
 s.rect(14, 14, 752, 248, rx=4, fill='none')
-s.line(376, 255.5, 404, 255.5, stroke=T30, sw=1.2)
-s.line(376, 258.5, 404, 258.5, stroke=T30, sw=1.2)
+s.line(376, 255.5, 404, 255.5, stroke=T45, sw=1.2)
+s.line(376, 258.5, 404, 258.5, stroke=T45, sw=1.2)
 s.arrow(20, 280, 20, 120)
-s.note(28, 284, 'The first row of a group is its total.')
+s.note(28, 284, 'The first row of the array is its total.')
 s.arrow(430, 280, 396, 263)
 s.note(438, 284, 'Drag the handle up for a shorter list, down to get it back.')
 s.note(28, 304, 'A lit bolt is a disk that spins, a grey one is asleep.')
@@ -257,17 +257,17 @@ made.append(('02-the-tile.svg', s.out()))
 
 s = Svg(242, 'The status bar of the tile and the icon in the header bar')
 s.panel(14, 14, 366, 166)
-s.text(26, 32, 'In the tile and on the Tools page', fill=T45, size=9.5)
+s.text(26, 32, 'In the tile and on the Tools page', fill=T55, size=9.5)
 status_bar(s, 368, 44, [(TRIANGLE, '1', WARN), (THERMO, '2', CRIT), (THUMB_DOWN, '1', WARN), (GAUGE, '1', CRIT)], h=24, step=44)
 s.rect(196, 76, 130, 62, rx=4, fill='#2b2b2b', stroke='rgba(255,106,106,.55)')
 s.path('M252 76.5l6-6 6 6', stroke='rgba(255,106,106,.55)', sw=1, fill='#2b2b2b')
-s.text(206, 92, 'TEMPERATURE', fill=T45, size=7.5, weight='700', ls=0.6)
+s.text(206, 92, 'TEMPERATURE', fill=T55, size=7.5, weight='700', ls=0.6)
 s.text(206, 109, 'DISK3 - 58°C', fill=CRIT, size=9.5, weight='600')
 s.text(206, 126, 'DISK1 - 47°C', fill=WARN, size=9.5, weight='600')
 s.text(26, 100, 'errors, temperature,', fill=T65, size=10)
 s.text(26, 115, 'SMART, used space', fill=T65, size=10)
 s.panel(400, 14, 366, 166)
-s.text(412, 32, 'In the header bar, on every page', fill=T45, size=9.5)
+s.text(412, 32, 'In the header bar, on every page', fill=T55, size=9.5)
 s.rect(412, 42, 342, 30, rx=3, fill='#f2f2f2', stroke=None)
 for lx, label in ((424, 'DASHBOARD'), (498, 'MAIN'), (540, 'SHARES')):
     s.text(lx, 61, label, fill='#333333', size=8, weight='700', ls=0.8)
@@ -298,36 +298,36 @@ def tool_row(s, y, bg, kind, color, name, size='', fmt='', free='', use=None, sp
     if size: s.text(246, y + 15.5, size, size=9.5, anchor='end', mono=True, weight='700' if bold else 'normal')
     if free: s.text(326, y + 15.5, free, size=9.5, anchor='end', mono=True, weight='700' if bold else 'normal')
     if use: used(s, 344, 112, y + 1, *use)
-    if spd: speed(s, 474, 116, y + 1, *spd)
-    if temp == 'sleep': s.text(640, y + 15.5, 'sleep', fill=T30, size=9, anchor='end', italic=True)
+    if spd: speed(s, 474, 116, y + 1, *spd, plain=True)
+    if temp == 'sleep': s.text(640, y + 15.5, 'sleep', fill=T55, size=9, anchor='end', italic=True)
     elif temp:
-        s.text(640, y + (11 if watts else 15.5), temp[0], fill=temp[1], size=9.5, anchor='end', mono=True, weight='700')
+        s.text(640, y + (11 if watts else 15.5), temp, size=9.5, anchor='end', mono=True)
         if watts: s.text(640, y + 20.5, watts, fill=BLUE, size=7.5, anchor='end', mono=True)
     if thumb: s.glyph(668, y + 12, THUMB_UP, 10, thumb)
     if wear: s.text(677, y + 15.3, wear[0], fill=wear[1], size=8.5, mono=True)
-    if written == 'sleep': s.text(754, y + 15.5, 'sleep', fill=T30, size=9, anchor='end', italic=True)
-    elif written: s.text(754, y + 15.5, written, fill=T65 if written != 'n/a' else T30, size=9.5, anchor='end', mono=True, italic=written == 'n/a')
+    if written == 'sleep': s.text(754, y + 15.5, 'sleep', fill=T55, size=9, anchor='end', italic=True)
+    elif written: s.text(754, y + 15.5, written, fill=T65 if written != 'n/a' else T55, size=9.5, anchor='end', mono=True, italic=written == 'n/a')
 
 s = Svg(394, 'The Tools page, left half of the table')
 s.panel(14, 14, 752, 302)
 s.logo(26, 22)
 s.text(62, 34, 'DISK VIEWER', size=12.5, weight='700')
-s.spans(62, 48, [('Total ', T45), ('6', T85, '700'), (' Devices', T45)])
+s.spans(62, 48, [('Total ', T55), ('6', T85, '700'), (' Devices', T55)])
 s.rect(733, 20, 21, 21)
 s.cog(743.5, 30.5)
 status_bar(s, 754, 46, [(TRIANGLE, '1', WARN), (THERMO, '', T18), (THUMB_DOWN, '2', WARN), (GAUGE, '', T18)])
-head_cells(s, 70, [(52, 'DISK', 'start', T45), (172, 'FS', 'middle', T45), (246, 'SIZE', 'end', T45), (326, 'FREE', 'end', T45), (400, 'USED', 'middle', T45),
-                   (532, 'SPEED R/W - I/O', 'middle', T45), (640, 'TEMP', 'end', T45), (672, 'HEALTH', 'middle', WARN), (754, 'WRITTEN', 'end', T45)])
+head_cells(s, 70, [(52, 'DISK', 'start', T55), (172, 'FS', 'middle', T55), (246, 'SIZE', 'end', T55), (326, 'FREE', 'end', T55), (400, 'USED', 'middle', T55),
+                   (532, 'SPEED R/W - I/O', 'middle', T55), (640, 'TEMP', 'end', T55), (672, 'HEALTH', 'middle', WARN), (754, 'WRITTEN', 'end', T55)])
 section(s, 14, 89, 'ARRAY · DEVICES 4 · RAID 4')
 tool_row(s, 105, SUMMARY, 'stack', T65, 'ARRAY', '24 TB', 'XFS', '10.96 TB', ('13.04 TB', 54.33), ((True, '100 MB/s'),), thumb=WARN, bold=True)
-tool_row(s, 129, MEMBER, 'bolt', OK, 'PARITY', '8 TB', spd=('idle',), temp=('34°C', OK), written='n/a')
-tool_row(s, 153, MEMBER, 'bolt', OK, 'DISK1', '8 TB', free='3.04 TB', use=('4.96 TB', 62.00), spd=((True, '100 MB/s'), 80), temp=('36°C', OK), thumb=WARN, written='16.01 TB')
-tool_row(s, 177, MEMBER, 'bolt', T30, 'DISK2', '8 TB', free='4.72 TB', use=('3.28 TB', 41.00), spd=('sleep',), temp='sleep', written='9.37 TB')
-tool_row(s, 201, MEMBER, 'bolt', OK, 'DISK3', '8 TB', free='3.20 TB', use=('4.80 TB', 60.00), spd=('idle',), temp=('38°C', OK), thumb=WARN, written='22.40 TB')
+tool_row(s, 129, MEMBER, 'bolt', OK, 'PARITY', '8 TB', spd=('idle',), temp='34°C', written='n/a')
+tool_row(s, 153, MEMBER, 'bolt', OK, 'DISK1', '8 TB', free='3.04 TB', use=('4.96 TB', 62.00), spd=((True, '100 MB/s'), 80), temp='36°C', thumb=WARN, written='16.01 TB')
+tool_row(s, 177, MEMBER, 'bolt', T45, 'DISK2', '8 TB', free='4.72 TB', use=('3.28 TB', 41.00), spd=('sleep',), temp='sleep', written='9.37 TB')
+tool_row(s, 201, MEMBER, 'bolt', OK, 'DISK3', '8 TB', free='3.20 TB', use=('4.80 TB', 60.00), spd=('idle',), temp='38°C', thumb=WARN, written='22.40 TB')
 section(s, 14, 227, 'CACHE · DEVICES 2 · MIRROR')
 tool_row(s, 243, SUMMARY, 'stack', T65, 'CACHE', '960 GB', 'ZFS', '624.00 GB', ('336.00 GB', 35.00), ((True, '600 MB/s'),), bold=True)
-tool_row(s, 267, MEMBER, 'chip', T45, 'DEVICE 1', '1 TB', spd=((True, '450 MB/s'), 30, BLUE), temp=('41°C', OK), watts='8.49 W', wear=('7%', OK), written='21.11 TB')
-tool_row(s, 291, MEMBER, 'chip', T45, 'DEVICE 2', '1 TB', spd=((False, '150 MB/s'), 10, BLUE), temp=('43°C', OK), watts='8.12 W', wear=('78%', WARN), written='21.11 TB')
+tool_row(s, 267, MEMBER, 'chip', T45, 'DEVICE 1', '1 TB', spd=((True, '450 MB/s'), 30, BLUE), temp='41°C', watts='8.49 W', wear=('7%', OK), written='21.11 TB')
+tool_row(s, 291, MEMBER, 'chip', T45, 'DEVICE 2', '1 TB', spd=((False, '150 MB/s'), 10, BLUE), temp='43°C', watts='8.12 W', wear=('78%', WARN), written='21.11 TB')
 s.rect(14, 14, 752, 302, rx=4, fill='none')
 s.arrow(452, 334, 500, 318)
 s.note(26, 338, 'Green up is reading, red down is writing. The % is how busy the disk is.')
@@ -343,21 +343,21 @@ def smart_row(s, y, bg, kind, color, name, cells, bold=False):
     for (x, anchor), cell in zip(SMART_X, cells):
         if cell is None: continue
         value, tone = cell if isinstance(cell, tuple) else (cell, T65)
-        if value in ('n/a', 'no schedule'): s.text(x, y + 14.5, value, fill=T30, size=9, anchor=anchor, italic=True)
+        if value in ('n/a', 'no schedule'): s.text(x, y + 14.5, value, fill=T55, size=9, anchor=anchor, italic=True)
         else: s.text(x, y + 14.5, value, fill=tone, size=9.5, anchor=anchor, mono=anchor == 'end', weight='600' if anchor == 'middle' and tone != T65 else 'normal')
 
 SMART_X = ((168, 'end'), (286, 'end'), (340, 'end'), (394, 'end'), (436, 'end'), (494, 'middle'), (562, 'middle'), (628, 'middle'), (692, 'middle'), (756, 'end'))
 
 s = Svg(342, 'The SMART and scrub columns of the Tools page')
 s.panel(14, 14, 752, 230)
-head_cells(s, 14.5, [(52, 'DISK', 'start', T45), (168, 'ERRORS', 'end', CRIT), (286, 'AGE/HOURS', 'end', T45), (340, 'REALLOC', 'end', CRIT), (394, 'PENDING', 'end', CRIT),
-                     (436, 'CRC', 'end', WARN), (494, 'LINK', 'middle', WARN), (562, 'VERDICT', 'middle', T45), (628, 'LAST SCRUB', 'middle', T45),
-                     (692, 'NEXT SCRUB', 'middle', T45), (756, 'FRAG', 'end', T45)])
+head_cells(s, 14.5, [(52, 'DISK', 'start', T55), (168, 'ERRORS', 'end', CRIT), (286, 'AGE/HOURS', 'end', T55), (340, 'REALLOC', 'end', CRIT), (394, 'PENDING', 'end', CRIT),
+                     (436, 'CRC', 'end', WARN), (494, 'LINK', 'middle', WARN), (562, 'VERDICT', 'middle', T55), (628, 'LAST SCRUB', 'middle', T55),
+                     (692, 'NEXT SCRUB', 'middle', T55), (756, 'FRAG', 'end', T55)])
 section(s, 14, 33, 'ARRAY · DEVICES 4 · RAID 4')
 smart_row(s, 49, SUMMARY, 'stack', T65, 'ARRAY', (None, None, None, None, None, None, None, 'n/a', 'n/a', 'n/a'), bold=True)
 smart_row(s, 71, MEMBER, 'bolt', OK, 'PARITY', ('0', '4.1 y / 35.912 h', ('0', OK), ('0', OK), ('0', OK), ('S 6 Gb/s', OK), ('Healthy', OK), None, None, None))
 smart_row(s, 93, MEMBER, 'bolt', OK, 'DISK1', ('0', '3.5 y / 30.500 h', ('0', OK), ('0', OK), ('340', WARN), ('S 3/6 Gb/s', WARN), ('Check cable', WARN), None, None, None))
-smart_row(s, 115, MEMBER, 'bolt', T30, 'DISK2', ('0', '2.7 y / 23.266 h', ('0', OK), ('0', OK), ('0', OK), ('S 6 Gb/s', OK), ('Healthy', OK), None, None, None))
+smart_row(s, 115, MEMBER, 'bolt', T45, 'DISK2', ('0', '2.7 y / 23.266 h', ('0', OK), ('0', OK), ('0', OK), ('S 6 Gb/s', OK), ('Healthy', OK), None, None, None))
 smart_row(s, 137, MEMBER, 'bolt', OK, 'DISK3', (('3', CRIT), '3.5 y / 30.447 h', ('24', CRIT), ('8', CRIT), ('0', OK), ('S 6 Gb/s', OK), ('Replace soon', CRIT), None, None, None))
 section(s, 14, 161, 'CACHE · DEVICES 2 · MIRROR')
 smart_row(s, 177, SUMMARY, 'stack', T65, 'CACHE', (None, None, None, None, None, None, None, ('2026/11/01', T85), ('in 6 days', T85), ('12%', T85)), bold=True)
@@ -379,7 +379,7 @@ section(s, 14, 57, 'CACHE · DEVICES 2 · RAID 1')
 tile_row(s, 73, MEMBER, 'chip', T45, 'DEVICE 1', '1 TB', spd=((True, '450 MB/s'), 30, BLUE), temp=('41°C', OK))
 section(s, 14, 97, 'POOL · DEVICES 2', bulk=True)
 tile_row(s, 113, ZEBRA[0], 'hover', OK, 'SCRATCH', '500 GB', 'XFS', '400.00 GB', ('100.00 GB', 20.00), ('idle',), ('30°C', OK))
-tile_row(s, 135, ZEBRA[1], 'bolt', T30, 'VAULT', '4 TB', 'XFS', '1.20 TB', ('2.80 TB', 70.00), ('sleep',), 'sleep')
+tile_row(s, 135, ZEBRA[1], 'bolt', T45, 'VAULT', '4 TB', 'XFS', '1.20 TB', ('2.80 TB', 70.00), ('sleep',), 'sleep')
 s.rect(20, 92, 140, 18, rx=3, fill='#4a1717', stroke='rgba(226,75,74,.6)')
 s.glyph(31, 101, TRIANGLE, 9, CRIT)
 s.text(41, 104.3, 'Spin down SCRATCH now', fill=CRIT, size=9, weight='600')
@@ -396,7 +396,7 @@ s = Svg(360, 'The settings page with its two tabs')
 x = 14
 for name, w, on in (('Widget', 76, True), ('Tool', 62, False)):
     s.rect(x, 14, w, 23, fill=PANEL if on else '#1e1e1e', stroke='rgba(244,125,66,.45)' if on else BORDER)
-    s.text(x + w / 2, 29.5, name, fill=T85 if on else T45, size=10, anchor='middle', weight='600')
+    s.text(x + w / 2, 29.5, name, fill=T85 if on else T55, size=10, anchor='middle', weight='600')
     x += w + 2
 s.arrow(330, 26, 168, 26)
 s.note(342, 29.5, 'Each tab has its own settings and its own list of hidden devices.')
@@ -406,13 +406,13 @@ def heading(y, title, tag, tw, opened):
     s.rect(22, y, 736, 22)
     s.text(32, y + 15, title, size=11, weight='600')
     s.pill(734, y + 4, tag, tw)
-    s.tri(747, y + 11, up=opened, color=T30)
+    s.tri(747, y + 11, up=opened, color=T45)
 
 def option(y, label, hint):
     s.rect(22.5, y, 735, 22, rx=0, fill='#1e1e1e', stroke=None)
     s.rect(22.5, y, 168, 22, rx=0, fill='rgba(0,0,0,.20)', stroke=None)
     s.text(32, y + 14.5, label, fill=T85, size=10)
-    s.text(748, y + 14.5, hint, fill=T45, size=9, anchor='end')
+    s.text(748, y + 14.5, hint, fill=T55, size=9, anchor='end')
 
 heading(49, 'Behavior', 'Polling and interaction', 112, True)
 option(71, 'Automatic refresh', 'Poll the server for updated disk state')
@@ -426,17 +426,17 @@ s.toggle(202, 120.5)
 heading(143, 'Display', 'Widget layout', 72, False)
 heading(171, 'Device visibility', 'Hide devices from the widget', 136, True)
 s.rect(22.5, 193, 735, 78, rx=0, fill='#1e1e1e', stroke=None)
-s.spans(32, 209, [('1', T85, '700'), (' hidden', T45)])
+s.spans(32, 209, [('1', T85, '700'), (' hidden', T55)])
 s.rect(690, 198, 58, 16, fill='rgba(255,255,255,.035)', stroke='rgba(255,255,255,.15)')
 s.refresh(702, 206, T65)
 s.text(725, 209.5, 'Rescan', fill=T65, size=8.5, anchor='middle', weight='500')
-s.text(32, 228, 'UNASSIGNED', fill=T45, size=7.5, weight='700', ls=0.6)
+s.text(32, 228, 'UNASSIGNED', fill=T55, size=7.5, weight='700', ls=0.6)
 for i, (name, size, ident, shown) in enumerate((('Backup USB', '4 TB', 'usb-WD_Elements_25A3_575831', True), ('Old SSD', '500 GB', 'ata-CT500MX500SSD1_2117E5', False),
                                                 ('ST3000DM001-1ER166', '3 TB', 'ata-ST3000DM001-1ER166_Z500', True))):
     cx = 32 + i * 242
     s.rect(cx, 234, 232, 30, rx=3, fill='#262626' if shown else '#202020', stroke='rgba(255,255,255,.10)')
-    s.spans(cx + 10, 247, [(name, T85 if shown else T30, '600'), ('  ' + size, T45 if shown else T30)])
-    s.text(cx + 10, 259, ident, fill=T45 if shown else T18, size=8, mono=True)
+    s.spans(cx + 10, 247, [(name, T85 if shown else T55, '600'), ('  ' + size, T55)])
+    s.text(cx + 10, 259, ident, fill=T55, size=8, mono=True)
     s.rect(cx + 198, 243.5, 22, 11, rx=5.5, fill='rgba(244,125,66,.85)' if shown else 'rgba(255,255,255,.14)', stroke=None)
     s.circle(cx + (214.5 if shown else 203.5), 249, 3.8, fill='#ffffff' if shown else T65)
 for bx, w, label, color, edge in ((262, 62, 'APPLY', OK, 'rgba(76,175,80,.45)'), (332, 124, 'RESET TO DEFAULTS', ACCENT, 'rgba(244,125,66,.55)'), (464, 54, 'DONE', T65, BORDER2)):

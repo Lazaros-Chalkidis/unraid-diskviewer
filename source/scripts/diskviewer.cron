@@ -1,6 +1,6 @@
 # ============================================================================
 # DISK VIEWER
-# Copyright (C) 2026 Lazaros Chalkidis
+# Copyright (C) 2026-27 Lazaros Chalkidis
 # License: GPLv3
 # =========================================================================
 */15 * * * * /usr/bin/php /usr/local/emhttp/plugins/diskviewer/scripts/smart_collect.php &> /dev/null

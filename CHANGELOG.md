@@ -1,6 +1,51 @@
 
 # Disk Viewer
 
+## Version 2026.12.27
+
+### New Features
+- The plugin follows the language set in Unraid. German, Greek, French, Italian and Spanish are included next to English, and any other language shows the English texts. Names of disks and pools, units and SMART terms stay as they are.
+
+### Fixed
+- A disk without a mounted filesystem, for example one that Unraid calls unmountable, was shown as completely used at 0%, and its whole size was added to the free space of the ARRAY row. It shows only its size now and is left out of the total.
+- Used space is the figure of Unraid's Main page now. On btrfs it included space that is neither used nor free. The percentage of a btrfs pool follows Unraid's Dashboard, which makes a difference for pools with disks of unequal size.
+- With two pools of several disks, the lists of the status bar and the header icon wrote "Device 1" for both. The name of the pool is in front now, and the used space of a pool is listed once.
+- Spin buttons: a click could reach another disk when a label matched the name the plugin had given to a second device, or when a disk was swapped a few seconds earlier. The disk is now checked by name and id at the moment of the click, and if it is not the same one nothing happens and the row says so.
+- Spinning the whole POOL group up or down said nothing when a disk failed. A message now names the disks that did. On the Tool page the group button also skipped a disk that had woken up since the last full refresh.
+- On the Dashboard tile the text of a failed spin went away as soon as the pointer moved. It stays for three seconds.
+- Tool page: when a disk that is awake stopped giving SMART readings, the old ones stayed green with no sign of their age. After a day they turn plain, and the date they were taken is under the verdict.
+- Tool page: when the first load failed the page stayed empty until a reload. It tries again by itself now. A request that never gets an answer no longer stops the refresh, and an open page takes over changed settings with its next refresh.
+- The header icon kept its colours when the server stopped answering. It turns grey now and its tooltip writes "No response since" and the time. It could also show a state up to two minutes old: that is 30 seconds now, and a change in the settings counts at once.
+- Errors of the disks of a pool: Unraid's own count and the counters of the pool are added up, as on Unraid's Main page. Before, they read 0 when the pool gave no answer, and on ZFS pools that list their disks by id.
+- The stored SMART readings of a disk could pass to another one that took its drive letter without a reboot.
+- Tool page: "Next scrub" could take a pool from the path of a log file or from a comment in a script, and it missed a pool name in quotes. A schedule that was added or changed shows right away.
+- "Not installed" next to the device count included disks of a group that is hidden.
+- A disk that is not installed or missing had a lit bolt in front of its name, as if it was spinning. It has none now. It also kept the total row of its group at "idle" while all the other disks were asleep; the row says "sleep" now.
+- Near a limit the colour of a disk, the colour of the total and the lists could disagree: at 89.9% with a limit of 90 the disk was red, the total amber and the list wrote 89%. They all go by the percentage rounded to a whole number now, as on Unraid's Dashboard. The total of a pool with several disks also follows the limits set on the pool's own page.
+- I/O %: after a pause of more than five minutes the first number shown was the one from before the pause. It stays empty now until there is a new one. Unassigned devices had no I/O % at all; they show it like the other disks now.
+- An NVMe drive whose controller does not answer had no temperature limits, so it never turned amber or red, however hot it was. It follows the SSD limits of Unraid's Disk Settings now.
+- The arrow of a total row could point to reading while the group was writing more. It compares all that the disks read with all that they write.
+- When the schedule of the background SMART job could not be written to the flash drive, the installation still ended as if all was well. Its last lines say so now, and the reason is in the system log.
+- The text in the tooltip of the header icon ran out of its box when a line was long, for example with a missing disk and a device with a long name in the same list. The box grows with the text now.
+- Settings: in a window that was not wide enough for one line, the note under Allow spin actions was split into two columns. It wraps like any other text now.
+- Settings: on a phone the arrow of a section heading sat on top of the label next to it. The label leaves room for it now.
+- Settings: the small grey texts were too pale to read, most of all in the white and azure themes: the descriptions next to the fields, the words Disabled and Hide, the sizes and ids of the devices, the small print of the Credits box. They stand out from the background now in all four themes. So do the label of the Apply button, the message after a failed save, the note about the header indicator and, in the gray theme, the values of the drop-down lists.
+- Settings: in the Credits box and in the notice after Reset to Defaults the label of the OK button disappeared under the pointer in the azure theme, and the button turned black in the gray theme. It keeps its colours now, in a darker orange that makes the white label easier to read.
+- Settings: the Apply, Reset to Defaults, Done and Rescan buttons lost their own background under the pointer in the azure and gray themes, and Apply and Rescan turned into a grey box while they were working. They look as in the other themes now.
+- Settings: while the custom percentages of Space severity highlighting are locked, their numbers nearly disappeared in the azure and gray themes. They look as in the other themes now.
+- While parity was being built or a disk was being rebuilt, the disk had a red thumb and the lists of the status bar and the header icon wrote FAILED for it. Unraid marks such a disk with a yellow ball, so the thumb is amber now and the lists write WARNING.
+- Dashboard tile: the TEMP and H headings left out the parity disks. They take the colour of the worst disk now, parity included, as on the Tool page.
+- The background job that reads SMART every 15 minutes left out unassigned devices and an internal boot pool that were shown on the Tool page only. It reads them too now.
+- Tool page: unassigned NVMe drives had no power draw under the temperature. They show it like the assigned ones now, when "Enable NVME power monitoring" is on in Unraid's Disk Settings.
+- Dashboard tile: with the keyboard, the up arrow on the handle under the list did nothing. It makes the list shorter now.
+- Tool page: with btrfs or ZFS on every disk of the array, the ARRAY row wrote "no scrub" and "no schedule". The array has no scrub of its own, so it reads n/a now.
+- Dashboard tile and Tool page: the column headings, the words sleep, idle and n/a, the name of a missing disk and, on the tile, the group headings and the device count were too pale to read, most of all in the white and azure themes. They stand out from the background now in all four themes, and a sleeping disk still looks paler than one that is awake.
+- Dashboard tile and Tool page: the green values, the blue I/O % and file system labels, the gears and the small icons are easier to see too. In the white and azure themes the green and amber icons are darker, and in the gray theme the icons of the totals and of NVMe drives no longer fade into the tile.
+- Dashboard tile and Tool page: in the azure and gray themes the spin buttons took the grey of Unraid's own buttons under the pointer, and turned into a grey box while a disk was spinning up or down. They look as in the other themes now: red or green under the pointer, faded while they wait.
+
+### Improvements
+- The settings page has a Forum Thread link at the bottom, between Guide and Credits. It opens the plugin's thread in the Unraid forum. The Credits box has it too, together with a Guide link.
+
 ## Version 2026.12.05
 
 ### Fixed

@@ -5,7 +5,7 @@ Icon="hdd-o"
 <?php
 /* ============================================================================
    DISK VIEWER
-   Copyright (C) 2026 Lazaros Chalkidis
+   Copyright (C) 2026-27 Lazaros Chalkidis
    License: GPLv3
    ========================================================================= */
 
@@ -15,8 +15,12 @@ require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_owner.php'
 <?php
 if (DiskViewerOwner::setting('HEADER_SHOW_BADGE', '1') === '0') return;
 
+require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_i18n.php';
+dv_i18n_init($locale ?? '');
+
 $dvb_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-header.js');
 if ($dvb_ver === '') $dvb_ver = date('YmdHis');
 ?>
 <script>window.diskviewerTheme=<?= json_encode(DiskViewerOwner::theme()) ?>;</script>
+<?= dv_i18n_script() ?>
 <script src="/plugins/diskviewer/js/diskviewer-header.js?v=<?= $dvb_ver ?>"></script>

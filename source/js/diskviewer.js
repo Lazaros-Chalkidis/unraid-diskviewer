@@ -1,6 +1,6 @@
 /* ============================================================================
    DISK VIEWER
-   Copyright (C) 2026 Lazaros Chalkidis
+   Copyright (C) 2026-27 Lazaros Chalkidis
    License: GPLv3
    ========================================================================= */
 
@@ -163,8 +163,8 @@
             if (!byAxis[a]) byAxis[a] = { worst: 'ok', warn: [], crit: [] };
             var sev = it.severity === 'critical' ? 'critical' : 'warning';
             if (rank[sev] > rank[byAxis[a].worst]) byAxis[a].worst = sev;
-            byAxis[a][sev === 'critical' ? 'crit' : 'warn'].push(
-                String(it.name || '?').toUpperCase() + (it.label ? ' - ' + it.label : ''));
+            var text = DVI18n.issue(it);
+            byAxis[a][sev === 'critical' ? 'crit' : 'warn'].push(text.name + (text.label ? ' - ' + text.label : ''));
         }
 
         var html = '';
@@ -174,13 +174,13 @@
             var n  = d ? (d.warn.length + d.crit.length) : 0;
 
             if (!d || n === 0) {
-                html += '<span class="dv-status-item dv-status-item--off" title="' + escapeHtml(ax.label) + ': OK">'
+                html += '<span class="dv-status-item dv-status-item--off" title="' + DVI18n.e('{what}: OK', { what: DVI18n.t(ax.label) }) + '">'
                       + ax.icon() + '</span>';
                 continue;
             }
 
             var blink = (ax.key === 'temp' && model && model.temp_blink) ? ' dv-status-item--blink' : '';
-            var tip   = '<span class="dv-toast-title">' + escapeHtml(ax.title) + '</span>';
+            var tip   = '<span class="dv-toast-title">' + DVI18n.e(ax.title) + '</span>';
             for (var c = 0; c < d.crit.length; c++) tip += '<span class="dv-toast-item dv-toast-item--crit">' + escapeHtml(d.crit[c]) + '</span>';
             for (var w = 0; w < d.warn.length; w++) tip += '<span class="dv-toast-item dv-toast-item--warn">' + escapeHtml(d.warn[w]) + '</span>';
 
@@ -203,7 +203,6 @@
             for (var j = 0; j < tiles.length; j++) {
                 var t = tiles[j];
                 if (t.is_summary) continue;
-                if (t.is_parity)  continue;
 
                 var sev = t.severity || 'ok';
                 if ((rank[sev] || 0) > (rank[worstPct] || 0)) worstPct = sev;
@@ -256,15 +255,15 @@
         var healthCls = 'dv-colhd-health' + severityModifier('dv-colhd-health', colSev.health);
         return '<div class="dv-colhd">' +
             '<span></span>' +
-            '<span class="dv-colhd-name">DISK</span>' +
-            '<span class="dv-colhd-fs">FS</span>' +
-            '<span class="dv-colhd-size">SIZE</span>' +
-            '<span class="dv-colhd-free">FREE</span>' +
-            '<span class="' + usedCls + '">USED</span>' +
-            '<span class="dv-colhd-speed">' + (showActivity ? 'SPEED - I/O' : 'SPEED') + '</span>' +
-            '<span class="' + tempCls + '">TEMP</span>' +
-            '<span class="' + healthCls + '">H</span>' +
-            '<span class="dv-colhd-settings">S</span>' +
+            '<span class="dv-colhd-name">' + DVI18n.e('DISK') + '</span>' +
+            '<span class="dv-colhd-fs">' + DVI18n.e('FS') + '</span>' +
+            '<span class="dv-colhd-size">' + DVI18n.e('SIZE') + '</span>' +
+            '<span class="dv-colhd-free">' + DVI18n.e('FREE') + '</span>' +
+            '<span class="' + usedCls + '">' + DVI18n.e('USED') + '</span>' +
+            '<span class="dv-colhd-speed">' + DVI18n.e(showActivity ? 'SPEED - I/O' : 'SPEED') + '</span>' +
+            '<span class="' + tempCls + '">' + DVI18n.e('TEMP') + '</span>' +
+            '<span class="' + healthCls + '">' + DVI18n.e('H') + '</span>' +
+            '<span class="dv-colhd-settings">' + DVI18n.e('S') + '</span>' +
         '</div>';
     }
 
@@ -295,7 +294,7 @@
             return '<span class="dv-col-speed ' + dirCls + '">' + arrow
                  + '<span class="dv-col-speed-num">' + formatBytes(speed) + '/s</span></span>';
         }
-        return '<span class="dv-col-speed-na">' + (spun ? 'idle' : 'sleep') + '</span>';
+        return '<span class="dv-col-speed-na">' + DVI18n.e(spun ? 'idle' : 'sleep') + '</span>';
     }
 
     function updateSpeedCell(cell, o){
@@ -334,9 +333,9 @@
     }
     function buildActHtml(o){
         var spun = !!o.spun;
-        if (!spun) return '<span class="dv-col-speed-na">sleep</span>';
+        if (!spun) return '<span class="dv-col-speed-na">' + DVI18n.e('sleep') + '</span>';
         var speed = +o.speed || 0;
-        if (!(speed > 0)) return '<span class="dv-col-speed-na">idle</span>';
+        if (!(speed > 0)) return '<span class="dv-col-speed-na">' + DVI18n.e('idle') + '</span>';
         var hasPct = (o.activity != null);
         var pct    = hasPct ? Math.max(0, Math.min(100, +o.activity)) : 0;
         var isRead = (String(o.speedDir || '') === 'r');
@@ -396,8 +395,7 @@
     function renderRow(row, isMember, secId){
         var rawName  = row.name || '';
 
-        var displayName = row.display_name || rawName;
-        var nameEsc  = escapeHtml(displayName);
+        var nameEsc  = escapeHtml(DVI18n.diskName(row));
         var devName  = encodeURIComponent(row.main_dev || rawName);
         var pct      = Math.max(0, Math.min(100, +row.pct || 0));
         var isSummary = !!row.is_summary;
@@ -426,7 +424,7 @@
 
         var boltCls = spun ? 'dv-bolt dv-bolt--on' : 'dv-bolt dv-bolt--off';
 
-        var boltLabel = spun ? 'Click to spin down' : 'Click to spin up';
+        var boltLabel = DVI18n.e(spun ? 'Click to spin down' : 'Click to spin up');
         var boltEl;
         var canBeButton = !isSummary && !isParity && !spinDisabled && enableSpinButton;
         if (isSummary || row.group === 'boot') {
@@ -435,27 +433,16 @@
         } else if (row.is_nvme) {
             boltEl = '<span class="dv-bolt dv-bolt--static" aria-hidden="true">' + NVME_SVG + '</span>';
         } else if (canBeButton) {
-            boltEl = '<button type="button" class="' + boltCls + '" aria-label="' + boltLabel + '" data-dv-spin="' + (spun ? 'down' : 'up') + '" data-dv-name="' + escapeHtml(row.name || '') + '">' + BOLT_SVG + '</button>';
+            boltEl = '<button type="button" class="' + boltCls + '" aria-label="' + boltLabel + '" data-dv-spin="' + (spun ? 'down' : 'up') + '" data-dv-name="' + escapeHtml(row.name || '') + '" data-dv-id="' + escapeHtml(row.ident_id || '') + '">' + BOLT_SVG + '</button>';
         } else {
             boltEl = '<span class="' + boltCls + ' dv-bolt--static" aria-hidden="true">' + BOLT_SVG + '</span>';
         }
 
-        var sizeText, freeText, usedText;
         var isPoolMember = !!row.is_pool_member;
         var collapseCapacity = isParity || isPoolMember || !!row.no_capacity || notInstalled;
-        if (collapseCapacity) {
-            sizeText = sizeCell(size);
-            freeText = '';
-            usedText = '';
-        } else if (size > 0) {
-            sizeText = sizeCell(size);
-            freeText = escapeHtml(formatBytes(free, 1, true));
-            usedText = escapeHtml(formatBytes(size - free, 1, true));
-        } else {
-            sizeText = '-';
-            freeText = '-';
-            usedText = '-';
-        }
+        var sizeText = size > 0 ? sizeCell(size) : '-';
+        var freeText = collapseCapacity ? '' : escapeHtml(formatBytes(free, 1, true));
+        var usedText = escapeHtml(formatBytes(+row.used || 0, 1, true));
 
         var pctText;
         if (showDecimalPct) {
@@ -508,7 +495,7 @@
             });
         }
 
-        var tempText = isSummary ? '' : (spun ? 'n/a' : 'sleep');
+        var tempText = isSummary ? '' : DVI18n.t(spun ? 'n/a' : 'sleep');
         var tempCls  = 'dv-col-temp dv-temp-na';
         var tempTip  = '';
         if (temp && temp !== '*' && temp !== '-') {
@@ -519,7 +506,7 @@
                     row.temp_sev === 'critical' ? 'dv-temp-crit' :
                     row.temp_sev === 'warning'  ? 'dv-temp-warn' : 'dv-temp-ok'
                 );
-                if (row.temp_tip) tempTip = ' title="' + escapeHtml(row.temp_tip) + '"';
+                if (row.temp_lines) tempTip = ' title="' + escapeHtml(DVI18n.tempTip(row.temp_lines)) + '"';
             }
         }
 
@@ -527,8 +514,8 @@
         var thumbCol = smart === 'critical' ? 'dv-thumb--crit' :
                        smart === 'warning'  ? 'dv-thumb--warn' :
                        smart === 'healthy'  ? 'dv-thumb--ok'   : 'dv-thumb--na';
-        var smartTitle = smart === 'unknown' ? 'no data' : smart;
-        var thumbHtml = '<span class="dv-thumb ' + thumbCol + ' dv-thumb--' + thumbDir + '" title="SMART: ' + escapeHtml(smartTitle) + '">' + THUMB_SVG + '</span>';
+        var smartTitle = DVI18n.t(smart === 'unknown' ? 'no data' : smart);
+        var thumbHtml = '<span class="dv-thumb ' + thumbCol + ' dv-thumb--' + thumbDir + '" title="' + DVI18n.e('SMART: {state}', { state: smartTitle }) + '">' + THUMB_SVG + '</span>';
 
         if (notInstalled) {
             sizeText     = '';
@@ -541,14 +528,14 @@
 
         var gearEl = isSummary
             ? '<span class="dv-col-gear"></span>'
-            : '<a class="dv-col-gear" href="/Main/' + (row.page === 'Boot' || row.page === 'Flash' ? row.page : 'Device') + '?name=' + devName + '" title="Disk settings" aria-label="Open disk settings">' + GEAR_SVG + '</a>';
+            : '<a class="dv-col-gear" href="/Main/' + (row.page === 'Boot' || row.page === 'Flash' ? row.page : 'Device') + '?name=' + devName + '" title="' + DVI18n.e('Disk settings') + '" aria-label="' + DVI18n.e('Open disk settings') + '">' + GEAR_SVG + '</a>';
 
         var nameTip  = diskIdent(row);
         var nameHtml = '<span class="dv-name' + (notInstalled ? ' dv-name--missing' : '') + '"'
                      + (nameTip ? ' data-dv-ident="' + escapeHtml(nameTip) + '"' : '')
                      + '>' + nameEsc + '</span>';
         var sizeHtml = notInstalled
-            ? '<span class="dv-col-size dv-col-size--missing"><span class="dv-missing-label">NOT INSTALLED or MISSING</span></span>'
+            ? '<span class="dv-col-size dv-col-size--missing"><span class="dv-missing-label">' + DVI18n.e('NOT INSTALLED or MISSING') + '</span></span>'
             : '<span class="dv-col-size">' + sizeText + '</span>';
         var wantsFs = showFsBadge && (isSummary || isBootRow || secId === 'pools');
         var fsHtml  = (wantsFs && row.fs)
@@ -574,14 +561,14 @@
 
     function renderSection(sec){
 
-        var rawLabel = sec.label || '';
         var count    = +sec.count || 0;
         var raid     = sec.raid || '';
         var secId    = sec.id || '';
+        var rawLabel = DVI18n.sectionName(sec);
         var pieces = [];
         if (rawLabel) pieces.push(rawLabel);
 
-        if (secId !== 'boot' || count > 1) pieces.push((count === 1 ? 'DEVICE' : 'DEVICES') + ' ' + count);
+        if (secId !== 'boot' || count > 1) pieces.push(DVI18n.t(count === 1 ? 'DEVICE {count}' : 'DEVICES {count}', { count: count }));
         if (raid) pieces.push(raid);
         var label = escapeHtml(pieces.join(' · '));
         var rows  = sec.tiles || [];
@@ -598,11 +585,11 @@
         if (secId === 'pools' && enableSpinButton) {
             html += '<span class="dv-section-actions">';
             html +=   '<button type="button" class="dv-bulk-spin" data-dv-bulk="up" '
-                  +     'aria-label="Spin up all pool disks">'
+                  +     'aria-label="' + DVI18n.e('Spin up all pool disks') + '">'
                   +     BOLT_SVG + '<span class="dv-bulk-arrow">' + ARROW_UP + '</span>'
                   +   '</button>';
             html +=   '<button type="button" class="dv-bulk-spin" data-dv-bulk="down" '
-                  +     'aria-label="Spin down all pool disks">'
+                  +     'aria-label="' + DVI18n.e('Spin down all pool disks') + '">'
                   +     BOLT_SVG + '<span class="dv-bulk-arrow">' + ARROW_DOWN + '</span>'
                   +   '</button>';
 
@@ -633,7 +620,7 @@
         if (missingEl) {
             var dvMissing = model.missing_devices || 0;
             if (dvMissing > 0) {
-                missingEl.textContent = '- ' + dvMissing + ' Not installed';
+                missingEl.textContent = '- ' + DVI18n.t('{count} Not installed', { count: dvMissing });
                 missingEl.style.display = '';
             } else {
                 missingEl.textContent = '';
@@ -653,7 +640,7 @@
         }
 
         if (html === '') {
-            html = '<div class="dv-empty-state"><span>No disks to display</span></div>';
+            html = '<div class="dv-empty-state"><span>' + DVI18n.e('No disks to display') + '</span></div>';
         }
         container.innerHTML = html;
 
@@ -668,6 +655,7 @@
 
         applyContainerHeight();
         updateDragHandleVisibility();
+        if (bulkText) showBulkText();
     }
 
     function applyContainerHeight(){
@@ -752,7 +740,7 @@
         if (!el) return;
         var stale = stateFailed || speedFails >= 3;
         el.hidden = !stale;
-        if (stale) el.textContent = '- No response since ' + new Date(lastGood).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (stale) el.textContent = '- ' + DVI18n.t('No response since {time}', { time: new Date(lastGood).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
     }
 
     function tileHidden(){
@@ -865,10 +853,8 @@
                 var memberName = memberRows[mi].getAttribute('data-name') || '';
                 var md = byName[memberName];
                 if (!md) continue;
-                var bps = +md.speed_bps || 0;
-                var mdir = md.speed_dir || '';
-                if (mdir === 'r') sumR += bps;
-                else if (mdir === 'w') sumW += bps;
+                sumR += +md.read_bps || 0;
+                sumW += +md.write_bps || 0;
                 if (md.spun) anyMemberSpun = true;
             }
             var totalSum = sumR + sumW;
@@ -921,9 +907,10 @@
         if (speedTimer) { clearInterval(speedTimer); speedTimer = null; }
     }
 
-    function spinRequest(name, dir, done){
+    function spinRequest(name, id, dir, done){
         var token = encodeURIComponent(cfg.csrfToken || window.csrf_token || '');
         var body = 'name=' + encodeURIComponent(name) +
+                   '&id=' + encodeURIComponent(id || '') +
                    '&direction=' + encodeURIComponent(dir) +
                    '&csrf_token=' + token +
                    '&dv_csrf=' + token;
@@ -1012,7 +999,7 @@
             saveExpand(expandRows);
         } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') {
             ev.preventDefault();
-            expandRows = clampToExtraRows(Math.max(0, expandRows - dragStepRows));
+            expandRows = clampToExtraRows(expandRows - dragStepRows);
             applyContainerHeight();
             saveExpand(expandRows);
         }
@@ -1030,13 +1017,13 @@
             var dir  = btn.getAttribute('data-dv-spin');
             var name = btn.getAttribute('data-dv-name') || '';
             var toast = row.querySelector('.dv-row-toast');
-            if (!toast) return;
+            if (!toast || toast.classList.contains('dv-row-toast--list')) return;
             if (dir === 'down') {
                 toast.className = 'dv-row-toast dv-row-toast--crit dv-row-toast--show';
-                toast.innerHTML = '\u26A0 Spin down ' + escapeHtml(name.toUpperCase()) + ' now';
+                toast.innerHTML = '\u26A0 ' + DVI18n.e('Spin down {name} now', { name: name.toUpperCase() });
             } else {
                 toast.className = 'dv-row-toast dv-row-toast--ok dv-row-toast--show';
-                toast.innerHTML = 'Spin up ' + escapeHtml(name.toUpperCase());
+                toast.innerHTML = DVI18n.e('Spin up {name}', { name: name.toUpperCase() });
             }
         });
         container.addEventListener('mouseout', function(ev){
@@ -1045,7 +1032,7 @@
             var row = btn.closest('.dv-row');
             if (!row) return;
             var toast = row.querySelector('.dv-row-toast');
-            if (toast) toast.className = 'dv-row-toast';
+            if (toast && !toast.classList.contains('dv-row-toast--list')) toast.className = 'dv-row-toast';
         });
 
         container.addEventListener('click', function(ev){
@@ -1060,19 +1047,35 @@
             var toast = row ? row.querySelector('.dv-row-toast') : null;
             btn.disabled = true;
             btn.classList.add('dv-bolt--busy');
-            spinRequest(name, dir, function(ok, err){
+            spinRequest(name, btn.getAttribute('data-dv-id'), dir, function(ok, err){
                 if (!ok && toast) {
-                    toast.className = 'dv-row-toast dv-row-toast--crit dv-row-toast--show';
-                    toast.innerHTML = '\u26A0 ' + escapeHtml('Spin failed: ' + (err || 'unknown'));
+                    toast.className = 'dv-row-toast dv-row-toast--crit dv-row-toast--list dv-row-toast--show';
+                    toast.innerHTML = '\u26A0 ' + DVI18n.e('Spin failed: {error}', { error: DVI18n.t(err || 'unknown') });
                     setTimeout(function(){ toast.className = 'dv-row-toast'; }, 3000);
                 }
                 setTimeout(function(){
                     btn.classList.remove('dv-bolt--busy');
                     btn.disabled = false;
                     fetchState();
-                }, 1200);
+                }, ok ? 1200 : 3000);
             });
         });
+    }
+
+    var bulkText = '', bulkTimer = null;
+
+    function showBulkText(){
+        var toast = document.querySelector('#dv-sections [data-dv-bulk-toast]');
+        if (!toast) return;
+        toast.className = 'dv-row-toast' + (bulkText ? ' dv-row-toast--crit dv-row-toast--list dv-row-toast--show' : '');
+        toast.textContent = bulkText;
+    }
+
+    function holdBulkText(text){
+        clearTimeout(bulkTimer);
+        bulkText = text;
+        showBulkText();
+        if (text) bulkTimer = setTimeout(holdBulkText, 6000, '');
     }
 
     function wireBulkSpin(){
@@ -1081,7 +1084,7 @@
 
         container.addEventListener('mouseover', function(ev){
             var btn = ev.target.closest && ev.target.closest('button.dv-bulk-spin');
-            if (!btn) return;
+            if (!btn || bulkText) return;
             var actions = btn.closest('.dv-section-actions');
             if (!actions) return;
             var toast = actions.querySelector('[data-dv-bulk-toast]');
@@ -1089,15 +1092,15 @@
             var dir = btn.getAttribute('data-dv-bulk');
             if (dir === 'down') {
                 toast.className = 'dv-row-toast dv-row-toast--crit dv-row-toast--show';
-                toast.innerHTML = '\u26A0 Spin down all pool disks';
+                toast.innerHTML = '\u26A0 ' + DVI18n.e('Spin down all pool disks');
             } else {
                 toast.className = 'dv-row-toast dv-row-toast--ok dv-row-toast--show';
-                toast.innerHTML = 'Spin up all pool disks';
+                toast.innerHTML = DVI18n.e('Spin up all pool disks');
             }
         });
         container.addEventListener('mouseout', function(ev){
             var btn = ev.target.closest && ev.target.closest('button.dv-bulk-spin');
-            if (!btn) return;
+            if (!btn || bulkText) return;
             var actions = btn.closest('.dv-section-actions');
             if (!actions) return;
             var toast = actions.querySelector('[data-dv-bulk-toast]');
@@ -1126,9 +1129,10 @@
                 if (t.spin_disabled) continue;
                 if (dir === 'up'   && t.spun)  continue;
                 if (dir === 'down' && !t.spun) continue;
-                if (t.name) targets.push(t.name);
+                if (t.name) targets.push(t);
             }
 
+            if (bulkText) holdBulkText('');
             var allBulk = container.querySelectorAll('button.dv-bulk-spin');
             for (var k = 0; k < allBulk.length; k++) {
                 allBulk[k].disabled = true;
@@ -1149,9 +1153,13 @@
 
             var throttleMs = (dir === 'up') ? 350 : 200;
 
-            var idx = 0;
+            var idx = 0, failed = [];
             function next(){
                 if (idx >= targets.length) {
+                    if (failed.length) {
+                        holdBulkText('\u26A0 ' + DVI18n.t(dir === 'up' ? 'Spin up failed for {count} of {total}: {names}' : 'Spin down failed for {count} of {total}: {names}',
+                            { count: failed.length, total: targets.length, names: failed.join(', ').toUpperCase() }));
+                    }
                     setTimeout(function(){
                         for (var m = 0; m < allBulk.length; m++) {
                             allBulk[m].disabled = false;
@@ -1161,8 +1169,11 @@
                     }, 1000);
                     return;
                 }
-                var name = targets[idx++];
-                spinRequest(name, dir, function(){ setTimeout(next, throttleMs); });
+                var t = targets[idx++];
+                spinRequest(t.name, t.ident_id, dir, function(ok){
+                    if (!ok) failed.push(t.name);
+                    setTimeout(next, throttleMs);
+                });
             }
             next();
         });

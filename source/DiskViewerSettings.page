@@ -5,11 +5,13 @@ Title="Disk Viewer Settings"
 <?php
 /* ============================================================================
    DISK VIEWER
-   Copyright (C) 2026 Lazaros Chalkidis
+   Copyright (C) 2026-27 Lazaros Chalkidis
    License: GPLv3
    ========================================================================= */
 
 require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_api.php';
+require_once '/usr/local/emhttp/plugins/diskviewer/include/diskviewer_i18n.php';
+dv_i18n_init($locale ?? '');
 
 const DV_CFG_FILE = '/boot/config/plugins/diskviewer/diskviewer.cfg';
 
@@ -141,6 +143,8 @@ if (isset($_POST['#apply'])) {
             } elseif (@file_put_contents($dv_tmp, $ini) === false || !@chmod($dv_tmp, 0644) || !@rename($dv_tmp, DV_CFG_FILE)) {
                 @unlink($dv_tmp);
                 $dv_save_error = 'Could not write the settings to the flash drive.';
+            } else {
+                DiskViewerEndpoint::dropHeaderCache();
             }
         }
 
@@ -170,9 +174,11 @@ $dv_asset_ver = (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/css/set
 
 <link rel="stylesheet" type="text/css" href="/plugins/diskviewer/css/settings.css?v=<?= $dv_asset_ver ?>">
 
-<form name="diskviewer_settings" method="post" class="diskviewer-settings <?= DiskViewerEndpoint::themeClass('dv') ?>" autocomplete="off" novalidate>
+<form id="dvSettingsForm" name="diskviewer_settings" method="post" class="diskviewer-settings <?= DiskViewerEndpoint::themeClass('dv') ?>" autocomplete="off" novalidate>
 
 <?php
+
+$strong = ['strong' => '<b>', 'end' => '</b>'];
 
 $toggle = function($name, $val, $default = '1', $onLabel = 'Enabled', $offLabel = 'Disabled') {
     $isOn = ((string)($val ?? $default)) === '1';
@@ -182,7 +188,7 @@ $toggle = function($name, $val, $default = '1', $onLabel = 'Enabled', $offLabel 
     return '<input type="hidden" name="' . $name . '" value="' . ($isOn ? '1' : '0') . '">'
         . '<label class="dv-toggle"><input type="checkbox" data-dv-toggle="' . $name . '"' . $checked . '>'
         . '<span class="dv-toggle-track"></span></label>'
-        . '<span class="dv-toggle-txt ' . $txtClass . '">' . $txtLabel . '</span>';
+        . '<span class="dv-toggle-txt ' . $txtClass . '" data-on="' . dv_e($onLabel) . '" data-off="' . dv_e($offLabel) . '">' . dv_e($txtLabel) . '</span>';
 };
 $toggleShow = function($name, $val, $default = '1') use ($toggle) {
     return $toggle($name, $val, $default, 'Show', 'Hide');
@@ -217,14 +223,14 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
     ?>
       <div class="dv-vis-block" data-field="<?= htmlspecialchars($field, ENT_QUOTES) ?>">
         <div class="dv-vis-bar">
-          <span class="dv-vis-count"><i class="fa fa-eye-slash" aria-hidden="true"></i> <span class="dv-vis-count-n"><?= $present ?></span> hidden</span>
-          <button type="button" class="dv-vis-rescan dv-action-btn dv-action-btn--reset"><i class="fa fa-refresh" aria-hidden="true"></i> Rescan</button>
+          <span class="dv-vis-count"><i class="fa fa-eye-slash" aria-hidden="true"></i> <?= dv_h('{count} hidden', ['count' => '<span class="dv-vis-count-n">' . $present . '</span>']) ?></span>
+          <button type="button" class="dv-vis-rescan dv-action-btn dv-action-btn--reset"><i class="fa fa-refresh" aria-hidden="true"></i> <?= dv_e('Rescan') ?></button>
         </div>
         <div class="dv-vis-list">
           <?php if (empty($dvHideable)): ?>
-            <div class="dv-vis-empty">No unassigned devices or single-disk pools were found.</div>
+            <div class="dv-vis-empty"><?= dv_e('No unassigned devices or single-disk pools were found.') ?></div>
           <?php else: foreach ($groups as $cat => $list): if (empty($list)) continue; ?>
-            <div class="dv-vis-group"><?= $cat === 'unassigned' ? 'Unassigned' : 'Single-disk pools' ?></div>
+            <div class="dv-vis-group"><?= dv_e($cat === 'unassigned' ? 'Unassigned' : 'Single-disk pools') ?></div>
             <div class="dv-vis-rows">
               <?php foreach (array_chunk($list, 3) as $rowCells): ?>
                 <div class="dv-vis-grid-row">
@@ -244,10 +250,10 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
   <div class="dv-tabs" id="dvSettingsTabs">
     <div class="dv-tab<?= $active_tab === 'widget' ? ' active' : '' ?>" id="dvTabWidget" role="button" tabindex="0">
-      <span class="dv-tabicon"><i class="fa fa-th-large" aria-hidden="true"></i></span> Widget
+      <span class="dv-tabicon"><i class="fa fa-th-large" aria-hidden="true"></i></span> <?= dv_e('Widget') ?>
     </div>
     <div class="dv-tab<?= $active_tab === 'tool' ? ' active' : '' ?>" id="dvTabTool" role="button" tabindex="0">
-      <span class="dv-tabicon"><i class="fa fa-hdd-o" aria-hidden="true"></i></span> Tool
+      <span class="dv-tabicon"><i class="fa fa-hdd-o" aria-hidden="true"></i></span> <?= dv_e('Tool') ?>
     </div>
   </div>
 
@@ -260,45 +266,45 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
   <div class="dv-sec" id="dvSecBehavior">
     <div class="dv-sec-hd">
-      <span>Behavior</span>
-      <span class="dv-pill">Polling and interaction</span>
+      <span><?= dv_e('Behavior') ?></span>
+      <span class="dv-pill"><?= dv_e('Polling and interaction') ?></span>
       <span class="dv-sec-arrow">&#9650;</span>
     </div>
     <div class="dv-sec-bd">
       <div class="dv-r">
-        <div class="dv-r-label">Automatic refresh</div>
+        <div class="dv-r-label"><?= dv_e('Automatic refresh') ?></div>
         <div class="dv-r-field">
           <?= $toggle('REFRESH_ENABLED', $cfg['REFRESH_ENABLED'], '1') ?>
-          <span class="dv-r-desc">Poll the server for updated disk state</span>
+          <span class="dv-r-desc"><?= dv_e('Poll the server for updated disk state') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Refresh interval</div>
+        <div class="dv-r-label"><?= dv_e('Refresh interval') ?></div>
         <div class="dv-r-field">
           <select name="REFRESH_INTERVAL" class="dv-select">
             <?php foreach (['5','10','20','30','50','80','100'] as $s): ?>
-              <option value="<?= $s ?>" <?= $cfg['REFRESH_INTERVAL'] === $s ? 'selected' : '' ?>><?= $s ?>s<?= $s === '20' ? ' - Default' : '' ?></option>
+              <option value="<?= $s ?>" <?= $cfg['REFRESH_INTERVAL'] === $s ? 'selected' : '' ?>><?= dv_e($s === '20' ? '{count}s - Default' : '{count}s', ['count' => $s]) ?></option>
             <?php endforeach; ?>
           </select>
-          <span class="dv-r-desc">How often to refresh the widget</span>
+          <span class="dv-r-desc"><?= dv_e('How often to refresh the widget') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Drag step size (disks)</div>
+        <div class="dv-r-label"><?= dv_e('Drag step size (disks)') ?></div>
         <div class="dv-r-field">
           <select name="DRAG_STEP_ROWS" class="dv-select">
             <?php foreach (['1','2','3','4','5'] as $s): ?>
-              <option value="<?= $s ?>" <?= ((string)$cfg['DRAG_STEP_ROWS']) === $s ? 'selected' : '' ?>><?= $s ?><?= $s === '1' ? ' - Default' : '' ?></option>
+              <option value="<?= $s ?>" <?= ((string)$cfg['DRAG_STEP_ROWS']) === $s ? 'selected' : '' ?>><?= $s === '1' ? dv_e('{count} - Default', ['count' => $s]) : $s ?></option>
             <?php endforeach; ?>
           </select>
-          <span class="dv-r-desc">Disks revealed per drag step on the footer handle</span>
+          <span class="dv-r-desc"><?= dv_e('Disks revealed per drag step on the footer handle') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Allow spin actions</div>
+        <div class="dv-r-label"><?= dv_e('Allow spin actions') ?></div>
         <div class="dv-r-field">
           <?= $toggle('ENABLE_SPIN_BUTTON', $cfg['ENABLE_SPIN_BUTTON'] ?? '1', '1') ?>
-          <span class="dv-r-desc dv-r-desc--warn"><i class="fa fa-info-circle" aria-hidden="true"></i>Makes the bolt icon clickable on single-disk pools and unassigned devices, so you can spin them up or down. <b>ARRAY and multi-disk pool members stay protected</b></span>
+          <span class="dv-r-desc dv-r-desc--warn"><i class="fa fa-info-circle" aria-hidden="true"></i><span><?= dv_h('Makes the bolt icon clickable on single-disk pools and unassigned devices, so you can spin them up or down. {strong}ARRAY and multi-disk pool members stay protected{end}', $strong) ?></span></span>
         </div>
       </div>
     </div>
@@ -306,13 +312,13 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
   <div class="dv-sec closed" id="dvSecDisplay">
     <div class="dv-sec-hd">
-      <span>Display</span>
-      <span class="dv-pill">Widget layout</span>
+      <span><?= dv_e('Display') ?></span>
+      <span class="dv-pill"><?= dv_e('Widget layout') ?></span>
       <span class="dv-sec-arrow">&#9650;</span>
     </div>
     <div class="dv-sec-bd">
       <div class="dv-r">
-        <div class="dv-r-label">Font size</div>
+        <div class="dv-r-label"><?= dv_e('Font size') ?></div>
         <div class="dv-r-field">
           <?php
             $fontSize = (string)($cfg['FONT_SIZE'] ?? 'default');
@@ -321,143 +327,143 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             }
           ?>
           <select name="FONT_SIZE" class="dv-select">
-            <option value="small"   <?= $fontSize === 'small'   ? 'selected' : '' ?>>Small</option>
-            <option value="default" <?= $fontSize === 'default' ? 'selected' : '' ?>>Default</option>
-            <option value="large"   <?= $fontSize === 'large'   ? 'selected' : '' ?>>Large</option>
+            <option value="small"   <?= $fontSize === 'small'   ? 'selected' : '' ?>><?= dv_e('Small') ?></option>
+            <option value="default" <?= $fontSize === 'default' ? 'selected' : '' ?>><?= dv_e('Default') ?></option>
+            <option value="large"   <?= $fontSize === 'large'   ? 'selected' : '' ?>><?= dv_e('Large') ?></option>
           </select>
-          <span class="dv-r-desc">Text size for the disk rows. Small and Large shift the disk-info text about 5% smaller or larger than Default. Section labels and column headers stay the same size</span>
+          <span class="dv-r-desc"><?= dv_e('Text size for the disk rows. Small and Large shift the disk-info text about 5% smaller or larger than Default. Section labels and column headers stay the same size') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Array section</div>
+        <div class="dv-r-label"><?= dv_e('Array section') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_ARRAY', $cfg['SHOW_ARRAY'], '1') ?>
-          <span class="dv-r-desc">Display parity and data disks</span>
+          <span class="dv-r-desc"><?= dv_e('Display parity and data disks') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">RAID groups</div>
+        <div class="dv-r-label"><?= dv_e('RAID groups') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_CACHE', $cfg['SHOW_CACHE'], '1') ?>
-          <span class="dv-r-desc">Display multi-disk pool and RAID groups (cache, mirror, raidz, etc)</span>
+          <span class="dv-r-desc"><?= dv_e('Display multi-disk pool and RAID groups (cache, mirror, raidz, etc)') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Pool section</div>
+        <div class="dv-r-label"><?= dv_e('Pool section') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_POOLS', $cfg['SHOW_POOLS'], '1') ?>
-          <span class="dv-r-desc">Display single-disk pool combined under POOL (cache or not)</span>
+          <span class="dv-r-desc"><?= dv_e('Display single-disk pool combined under POOL (cache or not)') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Unassigned section</div>
+        <div class="dv-r-label"><?= dv_e('Unassigned section') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_UNASSIGNED', $cfg['SHOW_UNASSIGNED'] ?? '0', '0') ?>
-          <span class="dv-r-desc">Show devices that are not part of the array or a pool</span>
+          <span class="dv-r-desc"><?= dv_e('Show devices that are not part of the array or a pool') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Boot device</div>
+        <div class="dv-r-label"><?= dv_e('Boot device') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_BOOT_DEVICE', $cfg['SHOW_BOOT_DEVICE'] ?? '0', '1') ?>
-          <span class="dv-r-desc">Show the Unraid boot device, a USB flash drive or a dedicated (internal) boot pool, as its own section after the unassigned devices. It cannot be spun up or down</span>
+          <span class="dv-r-desc"><?= dv_e('Show the Unraid boot device, a USB flash drive or a dedicated (internal) boot pool, as its own section after the unassigned devices. It cannot be spun up or down') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Missing disks</div>
+        <div class="dv-r-label"><?= dv_e('Missing disks') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_MISSING_DISKS', $cfg['SHOW_MISSING_DISKS'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Show disks that are configured but not currently installed (disconnected or removed), labelled "NOT INSTALLED or MISSING". Leave on to catch a failed or unplugged disk; hide only if you have an intentionally empty slot</span>
+          <span class="dv-r-desc"><?= dv_e('Show disks that are configured but not currently installed (disconnected or removed), labelled "NOT INSTALLED or MISSING". Leave on to catch a failed or unplugged disk; hide only if you have an intentionally empty slot') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Header indicator</div>
+        <div class="dv-r-label"><?= dv_e('Header indicator') ?></div>
         <div class="dv-r-field">
           <?= $toggle('HEADER_SHOW_BADGE', $cfg['HEADER_SHOW_BADGE'], '1') ?>
-          <span class="dv-r-desc">Show a status icon in the Unraid header summarising disk temperature, SMART health, used space and disk errors</span>
+          <span class="dv-r-desc"><?= dv_e('Show a status icon in the Unraid header summarising disk temperature, SMART health, used space and disk errors') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Click action</div>
+        <div class="dv-r-label"><?= dv_e('Click action') ?></div>
         <div class="dv-r-field">
           <select name="HEADER_CLICK_ACTION" class="dv-select">
-            <option value="main"     <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'main'     ? 'selected' : '' ?>>Open Main</option>
-            <option value="widget"   <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'widget'   ? 'selected' : '' ?>>Open Dashboard</option>
-            <option value="tool"     <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'tool'     ? 'selected' : '' ?>>Open Tool</option>
-            <option value="settings" <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'settings' ? 'selected' : '' ?>>Open Settings</option>
+            <option value="main"     <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'main'     ? 'selected' : '' ?>><?= dv_e('Open Main') ?></option>
+            <option value="widget"   <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'widget'   ? 'selected' : '' ?>><?= dv_e('Open Dashboard') ?></option>
+            <option value="tool"     <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'tool'     ? 'selected' : '' ?>><?= dv_e('Open Tool') ?></option>
+            <option value="settings" <?= ($cfg['HEADER_CLICK_ACTION'] ?? 'main') === 'settings' ? 'selected' : '' ?>><?= dv_e('Open Settings') ?></option>
           </select>
-          <span class="dv-r-desc">Where clicking the header indicator takes you</span>
+          <span class="dv-r-desc"><?= dv_e('Where clicking the header indicator takes you') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Highlight pool disks by used %</div>
+        <div class="dv-r-label"><?= dv_e('Highlight pool disks by used %') ?></div>
         <div class="dv-r-field">
           <?= $toggle('POOL_HIGHLIGHT_USED', $cfg['POOL_HIGHLIGHT_USED'] ?? '0', '1') ?>
-          <span class="dv-r-desc">Override the zebra background with amber/red on single-disk pool and unassigned tiles whose used % crosses the warning or critical threshold</span>
+          <span class="dv-r-desc"><?= dv_e('Override the zebra background with amber/red on single-disk pool and unassigned tiles whose used % crosses the warning or critical threshold') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Filesystem badge</div>
+        <div class="dv-r-label"><?= dv_e('Filesystem badge') ?></div>
         <div class="dv-r-field">
           <?= $toggle('SHOW_FS_BADGE', $cfg['SHOW_FS_BADGE'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Adds the FS column with the small pill (xfs, btrfs, zfs, vfat, mixed) on the ARRAY, multi-disk pool, single-disk pool and BOOT rows. Off removes the column entirely</span>
+          <span class="dv-r-desc"><?= dv_e('Adds the FS column with the small pill (xfs, btrfs, zfs, vfat, mixed) on the ARRAY, multi-disk pool, single-disk pool and BOOT rows. Off removes the column entirely') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Status bar</div>
+        <div class="dv-r-label"><?= dv_e('Status bar') ?></div>
         <div class="dv-r-field">
           <?= $toggle('SHOW_SECTION_INDICATORS', $cfg['SHOW_SECTION_INDICATORS'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Sits under the header buttons. Four symbols sit there permanently, dimmed while everything is fine, and light up with a disk count when errors, temperature, SMART health or used space cross a threshold. Hover one for the list, warnings in amber and critical in red</span>
+          <span class="dv-r-desc"><?= dv_e('Sits under the header buttons. Four symbols sit there permanently, dimmed while everything is fine, and light up with a disk count when errors, temperature, SMART health or used space cross a threshold. Hover one for the list, warnings in amber and critical in red') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Used column</div>
+        <div class="dv-r-label"><?= dv_e('Used column') ?></div>
         <div class="dv-r-field">
           <?= $toggle('SHOW_USED_COLUMN', $cfg['SHOW_USED_COLUMN'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Show the used size next to the percentage in the USED column, formatted the same way as the disk size</span>
+          <span class="dv-r-desc"><?= dv_e('Show the used size next to the percentage in the USED column, formatted the same way as the disk size') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Disk activity bar</div>
+        <div class="dv-r-label"><?= dv_e('Disk activity bar') ?></div>
         <div class="dv-r-field">
           <?= $toggle('SHOW_ACTIVITY', $cfg['SHOW_ACTIVITY'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Show a thin disk-activity bar under the read/write speeds, filled to how busy each disk is. SSD and NVMe drives stay blue; spinning drives go green, then amber and red as they get busier. The Speed column widens slightly to fit the i/o percentage</span>
+          <span class="dv-r-desc"><?= dv_e('Show a thin disk-activity bar under the read/write speeds, filled to how busy each disk is. SSD and NVMe drives stay blue; spinning drives go green, then amber and red as they get busier. The Speed column widens slightly to fit the i/o percentage') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Activity warning %</div>
+        <div class="dv-r-label"><?= dv_e('Activity warning %') ?></div>
         <div class="dv-r-field">
           <input type="number" name="ACTIVITY_WARN_PCT" min="1" max="99" step="1"
                  value="<?= htmlspecialchars((string)($cfg['ACTIVITY_WARN_PCT'] ?? '95'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvActWarn">
-          <span class="dv-r-desc">Activity level at which a spinning disk's bar turns amber. Must be lower than the critical value. Does not apply to SSD or NVMe</span>
+          <span class="dv-r-desc"><?= dv_e("Activity level at which a spinning disk's bar turns amber. Must be lower than the critical value. Does not apply to SSD or NVMe") ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Activity critical %</div>
+        <div class="dv-r-label"><?= dv_e('Activity critical %') ?></div>
         <div class="dv-r-field">
           <input type="number" name="ACTIVITY_CRIT_PCT" min="2" max="100" step="1"
                  value="<?= htmlspecialchars((string)($cfg['ACTIVITY_CRIT_PCT'] ?? '98'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvActCrit">
-          <span class="dv-r-desc">Activity level at which a spinning disk's bar turns red. Must be higher than the warning value. Does not apply to SSD or NVMe</span>
+          <span class="dv-r-desc"><?= dv_e("Activity level at which a spinning disk's bar turns red. Must be higher than the warning value. Does not apply to SSD or NVMe") ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Decimal in used %</div>
+        <div class="dv-r-label"><?= dv_e('Decimal in used %') ?></div>
         <div class="dv-r-field">
           <?= $toggle('SHOW_DECIMAL_PCT', $cfg['SHOW_DECIMAL_PCT'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Show two decimal places in the used percentage column ("65.43%" instead of "65%"). Useful on multi-TB drives where 1% spans over 100 GB</span>
+          <span class="dv-r-desc"><?= dv_e('Show two decimal places in the used percentage column ("65.43%" instead of "65%"). Useful on multi-TB drives where 1% spans over 100 GB') ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Identification tooltip</div>
+        <div class="dv-r-label"><?= dv_e('Identification tooltip') ?></div>
         <div class="dv-r-field">
           <?= $toggleShow('SHOW_ID_TOOLTIP', $cfg['SHOW_ID_TOOLTIP'] ?? '1', '1') ?>
-          <span class="dv-r-desc">Show the drive's identification (model, serial and device node) in a tooltip when you hover over the disk name, like the Main page Identification column</span>
+          <span class="dv-r-desc"><?= dv_e("Show the drive's identification (model, serial and device node) in a tooltip when you hover over the disk name, like the Main page Identification column") ?></span>
         </div>
       </div>
       <div class="dv-r">
-        <div class="dv-r-label">Space severity highlighting</div>
+        <div class="dv-r-label"><?= dv_e('Space severity highlighting') ?></div>
         <div class="dv-r-field">
           <?php
 
@@ -467,60 +473,60 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             }
           ?>
           <select name="SPACE_SEVERITY_MODE" id="dvSpaceSeverityMode" class="dv-select">
-            <option value="inherit"  <?= $sevMode === 'inherit'  ? 'selected' : '' ?>>Inherit from Unraid (default)</option>
-            <option value="custom"   <?= $sevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds (%)</option>
-            <option value="free"     <?= $sevMode === 'free'     ? 'selected' : '' ?>>Custom free space (GB)</option>
-            <option value="disabled" <?= $sevMode === 'disabled' ? 'selected' : '' ?>>Disabled</option>
+            <option value="inherit"  <?= $sevMode === 'inherit'  ? 'selected' : '' ?>><?= dv_e('Inherit from Unraid (default)') ?></option>
+            <option value="custom"   <?= $sevMode === 'custom'   ? 'selected' : '' ?>><?= dv_e('Custom thresholds (%)') ?></option>
+            <option value="free"     <?= $sevMode === 'free'     ? 'selected' : '' ?>><?= dv_e('Custom free space (GB)') ?></option>
+            <option value="disabled" <?= $sevMode === 'disabled' ? 'selected' : '' ?>><?= dv_e('Disabled') ?></option>
           </select>
-          <span class="dv-r-desc">Inherit uses Unraid's Disk Settings warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.</span>
+          <span class="dv-r-desc"><?= dv_e("Inherit uses Unraid's Disk Settings warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.") ?></span>
         </div>
       </div>
       <div class="dv-r" data-dv-show-when="free"<?= $sevMode === 'free' ? '' : ' hidden' ?>>
-        <div class="dv-r-label">Warning below (GB free)</div>
+        <div class="dv-r-label"><?= dv_e('Warning below (GB free)') ?></div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_WARNING_GB" min="2" max="99999" step="1"
                  value="<?= htmlspecialchars((string)($cfg['SPACE_WARNING_GB'] ?? '150'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvSpaceWarnGb">
-          <span class="dv-r-desc">Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.</span>
+          <span class="dv-r-desc"><?= dv_e("Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.") ?></span>
         </div>
       </div>
       <div class="dv-r" data-dv-show-when="free"<?= $sevMode === 'free' ? '' : ' hidden' ?>>
-        <div class="dv-r-label">Critical below (GB free)</div>
+        <div class="dv-r-label"><?= dv_e('Critical below (GB free)') ?></div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_CRITICAL_GB" min="1" max="99998" step="1"
                  value="<?= htmlspecialchars((string)($cfg['SPACE_CRITICAL_GB'] ?? '75'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvSpaceCritGb">
-          <span class="dv-r-desc">Free space below which an array disk turns red. Must be lower than the warning value.</span>
+          <span class="dv-r-desc"><?= dv_e('Free space below which an array disk turns red. Must be lower than the warning value.') ?></span>
         </div>
       </div>
       <div class="dv-r" data-dv-show-when="custom"<?= $sevMode === 'free' ? ' hidden' : '' ?>>
-        <div class="dv-r-label">Custom warning percentage</div>
+        <div class="dv-r-label"><?= dv_e('Custom warning percentage') ?></div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_WARNING_PCT" min="1" max="99" step="1"
                  value="<?= htmlspecialchars((string)($cfg['SPACE_WARNING_PCT'] ?? '70'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvSpaceWarn">
-          <span class="dv-r-desc">Percentage used at which a disk's % column turns amber. Must be lower than the critical value.</span>
+          <span class="dv-r-desc"><?= dv_e("Percentage used at which a disk's % column turns amber. Must be lower than the critical value.") ?></span>
         </div>
       </div>
       <div class="dv-r" data-dv-show-when="custom"<?= $sevMode === 'free' ? ' hidden' : '' ?>>
-        <div class="dv-r-label">Custom critical percentage</div>
+        <div class="dv-r-label"><?= dv_e('Custom critical percentage') ?></div>
         <div class="dv-r-field">
           <input type="number" name="SPACE_CRITICAL_PCT" min="2" max="100" step="1"
                  value="<?= htmlspecialchars((string)($cfg['SPACE_CRITICAL_PCT'] ?? '90'), ENT_QUOTES) ?>"
                  class="dv-input dv-input--num" id="dvSpaceCrit">
-          <span class="dv-r-desc">Percentage used at which a disk's % column turns red. Must be higher than the warning value.</span>
+          <span class="dv-r-desc"><?= dv_e("Percentage used at which a disk's % column turns red. Must be higher than the warning value.") ?></span>
         </div>
       </div>
     </div>
   </div>
   <div class="dv-sec closed" id="dvSecVisibility">
     <div class="dv-sec-hd">
-      <span>Device visibility</span>
-      <span class="dv-pill">Hide devices from the widget</span>
+      <span><?= dv_e('Device visibility') ?></span>
+      <span class="dv-pill"><?= dv_e('Hide devices from the widget') ?></span>
       <span class="dv-sec-arrow">&#9650;</span>
     </div>
     <div class="dv-sec-bd">
-      <div class="dv-r-desc dv-r-desc--warn dv-r-desc--block"><i class="fa fa-info-circle" aria-hidden="true"></i><span>Pick which unassigned devices and single-disk pools show on the widget. Matched by stable id, so a hidden device stays hidden after a reboot or a reconnect. <b>The Tool page keeps its own separate list.</b> Array, parity, pool members and boot are never listed</span></div>
+      <div class="dv-r-desc dv-r-desc--warn dv-r-desc--block"><i class="fa fa-info-circle" aria-hidden="true"></i><span><?= dv_h('Pick which unassigned devices and single-disk pools show on the widget. Matched by stable id, so a hidden device stays hidden after a reboot or a reconnect. {strong}The Tool page keeps its own separate list.{end} Array, parity, pool members and boot are never listed', $strong) ?></span></div>
       <?= $dvRenderVis('HIDDEN_DEVICES', $cfg['HIDDEN_DEVICES'] ?? '') ?>
     </div>
   </div>
@@ -530,34 +536,34 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
     <div class="dv-sec" id="dvtSecBehavior">
       <div class="dv-sec-hd">
-        <span>Behavior</span>
-        <span class="dv-pill">Polling and interaction</span>
+        <span><?= dv_e('Behavior') ?></span>
+        <span class="dv-pill"><?= dv_e('Polling and interaction') ?></span>
         <span class="dv-sec-arrow">&#9650;</span>
       </div>
       <div class="dv-sec-bd">
         <div class="dv-r">
-          <div class="dv-r-label">Automatic refresh</div>
+          <div class="dv-r-label"><?= dv_e('Automatic refresh') ?></div>
           <div class="dv-r-field">
             <?= $toggle('TOOL_REFRESH_ENABLED', $cfg['TOOL_REFRESH_ENABLED'], '1') ?>
-            <span class="dv-r-desc">Poll the server for updated disk state on the tool page</span>
+            <span class="dv-r-desc"><?= dv_e('Poll the server for updated disk state on the tool page') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Refresh interval</div>
+          <div class="dv-r-label"><?= dv_e('Refresh interval') ?></div>
           <div class="dv-r-field">
             <select name="TOOL_REFRESH_INTERVAL" class="dv-select">
               <?php foreach (['5','10','20','30','50','80','100'] as $s): ?>
-                <option value="<?= $s ?>" <?= $cfg['TOOL_REFRESH_INTERVAL'] === $s ? 'selected' : '' ?>><?= $s ?>s<?= $s === '10' ? ' - Default' : '' ?></option>
+                <option value="<?= $s ?>" <?= $cfg['TOOL_REFRESH_INTERVAL'] === $s ? 'selected' : '' ?>><?= dv_e($s === '10' ? '{count}s - Default' : '{count}s', ['count' => $s]) ?></option>
               <?php endforeach; ?>
             </select>
-            <span class="dv-r-desc">How often to refresh the tool page</span>
+            <span class="dv-r-desc"><?= dv_e('How often to refresh the tool page') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Allow spin actions</div>
+          <div class="dv-r-label"><?= dv_e('Allow spin actions') ?></div>
           <div class="dv-r-field">
             <?= $toggle('TOOL_ENABLE_SPIN_BUTTON', $cfg['TOOL_ENABLE_SPIN_BUTTON'] ?? '1', '1') ?>
-            <span class="dv-r-desc dv-r-desc--warn"><i class="fa fa-info-circle" aria-hidden="true"></i>Makes the bolt icon clickable on single-disk pools and unassigned devices, so you can spin them up or down. <b>ARRAY and multi-disk pool members stay protected</b></span>
+            <span class="dv-r-desc dv-r-desc--warn"><i class="fa fa-info-circle" aria-hidden="true"></i><span><?= dv_h('Makes the bolt icon clickable on single-disk pools and unassigned devices, so you can spin them up or down. {strong}ARRAY and multi-disk pool members stay protected{end}', $strong) ?></span></span>
           </div>
         </div>
       </div>
@@ -565,73 +571,73 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
     <div class="dv-sec closed" id="dvtSecDisplay">
       <div class="dv-sec-hd">
-        <span>Display</span>
-        <span class="dv-pill">Tool page layout</span>
+        <span><?= dv_e('Display') ?></span>
+        <span class="dv-pill"><?= dv_e('Tool page layout') ?></span>
         <span class="dv-sec-arrow">&#9650;</span>
       </div>
       <div class="dv-sec-bd">
         <div class="dv-r">
-          <div class="dv-r-label">Font size</div>
+          <div class="dv-r-label"><?= dv_e('Font size') ?></div>
           <div class="dv-r-field">
             <?php
               $toolFontSize = (string)($cfg['TOOL_FONT_SIZE'] ?? 'default');
               if (!in_array($toolFontSize, ['small', 'default', 'large'], true)) $toolFontSize = 'default';
             ?>
             <select name="TOOL_FONT_SIZE" class="dv-select">
-              <option value="small"   <?= $toolFontSize === 'small'   ? 'selected' : '' ?>>Small</option>
-              <option value="default" <?= $toolFontSize === 'default' ? 'selected' : '' ?>>Default</option>
-              <option value="large"   <?= $toolFontSize === 'large'   ? 'selected' : '' ?>>Large</option>
+              <option value="small"   <?= $toolFontSize === 'small'   ? 'selected' : '' ?>><?= dv_e('Small') ?></option>
+              <option value="default" <?= $toolFontSize === 'default' ? 'selected' : '' ?>><?= dv_e('Default') ?></option>
+              <option value="large"   <?= $toolFontSize === 'large'   ? 'selected' : '' ?>><?= dv_e('Large') ?></option>
             </select>
-            <span class="dv-r-desc">Text size for the disk rows on the tool page. Small and Large shift the disk-info text about 8% smaller or larger than Default</span>
+            <span class="dv-r-desc"><?= dv_e('Text size for the disk rows on the tool page. Small and Large shift the disk-info text about 8% smaller or larger than Default') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Array section</div>
+          <div class="dv-r-label"><?= dv_e('Array section') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_ARRAY', $cfg['TOOL_SHOW_ARRAY'], '1') ?>
-            <span class="dv-r-desc">Display parity and data disks</span>
+            <span class="dv-r-desc"><?= dv_e('Display parity and data disks') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">RAID groups</div>
+          <div class="dv-r-label"><?= dv_e('RAID groups') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_CACHE', $cfg['TOOL_SHOW_CACHE'], '1') ?>
-            <span class="dv-r-desc">Display multi-disk pool and RAID groups (cache, mirror, raidz, etc)</span>
+            <span class="dv-r-desc"><?= dv_e('Display multi-disk pool and RAID groups (cache, mirror, raidz, etc)') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Pool section</div>
+          <div class="dv-r-label"><?= dv_e('Pool section') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_POOLS', $cfg['TOOL_SHOW_POOLS'], '1') ?>
-            <span class="dv-r-desc">Display single-disk pool combined under POOL</span>
+            <span class="dv-r-desc"><?= dv_e('Display single-disk pool combined under POOL') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Unassigned section</div>
+          <div class="dv-r-label"><?= dv_e('Unassigned section') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_UNASSIGNED', $cfg['TOOL_SHOW_UNASSIGNED'] ?? '0', '0') ?>
-            <span class="dv-r-desc">Show devices that are not part of the array or a pool</span>
+            <span class="dv-r-desc"><?= dv_e('Show devices that are not part of the array or a pool') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Boot device</div>
+          <div class="dv-r-label"><?= dv_e('Boot device') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_BOOT_DEVICE', $cfg['TOOL_SHOW_BOOT_DEVICE'] ?? '0', '1') ?>
-            <span class="dv-r-desc">Show the Unraid boot device, a USB flash drive or a dedicated (internal) boot pool, as its own section after the unassigned devices. It cannot be spun up or down</span>
+            <span class="dv-r-desc"><?= dv_e('Show the Unraid boot device, a USB flash drive or a dedicated (internal) boot pool, as its own section after the unassigned devices. It cannot be spun up or down') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Status bar</div>
+          <div class="dv-r-label"><?= dv_e('Status bar') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_SECTION_INDICATORS', $cfg['TOOL_SHOW_SECTION_INDICATORS'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Sits under the header buttons. Four symbols sit there permanently, dimmed while everything is fine, and light up with a disk count when errors, temperature, SMART health or used space cross a threshold. Hover one for the list, warnings in amber and critical in red</span>
+            <span class="dv-r-desc"><?= dv_e('Sits under the header buttons. Four symbols sit there permanently, dimmed while everything is fine, and light up with a disk count when errors, temperature, SMART health or used space cross a threshold. Hover one for the list, warnings in amber and critical in red') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Missing disks</div>
+          <div class="dv-r-label"><?= dv_e('Missing disks') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_MISSING_DISKS', $cfg['TOOL_SHOW_MISSING_DISKS'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Show disks that are configured but not currently installed (disconnected or removed), labelled "NOT INSTALLED or MISSING". Leave on to catch a failed or unplugged disk; hide only if you have an intentionally empty slot</span>
+            <span class="dv-r-desc"><?= dv_e('Show disks that are configured but not currently installed (disconnected or removed), labelled "NOT INSTALLED or MISSING". Leave on to catch a failed or unplugged disk; hide only if you have an intentionally empty slot') ?></span>
           </div>
         </div>
 
@@ -639,128 +645,128 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
           <div class="dv-dimmed-note">
             <span class="dv-r-desc dv-r-desc--warn">
               <i class="fa <?= $widget_active ? 'fa-lock' : 'fa-unlock' ?>" aria-hidden="true"></i>
-              <?= $widget_active
-                  ? 'The header indicator is managed by the dashboard widget. <b>These options unlock here only if the widget is closed on the Dashboard</b>'
-                  : 'The dashboard widget is closed, so <b>these header indicator options are managed here</b>' ?>
+              <span><?= $widget_active
+                  ? dv_h('The header indicator is managed by the dashboard widget. {strong}These options unlock here only if the widget is closed on the Dashboard{end}', $strong)
+                  : dv_h('The dashboard widget is closed, so {strong}these header indicator options are managed here{end}', $strong) ?></span>
             </span>
           </div>
           <div class="dv-r"<?= $headerLock ?>>
-            <div class="dv-r-label">Header indicator</div>
+            <div class="dv-r-label"><?= dv_e('Header indicator') ?></div>
             <div class="dv-r-field">
               <?= $toggle('TOOL_HEADER_SHOW_BADGE', $cfg['TOOL_HEADER_SHOW_BADGE'], '1') ?>
-              <span class="dv-r-desc">Show a status icon in the Unraid header summarising disk temperature, SMART health, used space and disk errors</span>
+              <span class="dv-r-desc"><?= dv_e('Show a status icon in the Unraid header summarising disk temperature, SMART health, used space and disk errors') ?></span>
             </div>
           </div>
           <div class="dv-r"<?= $headerLock ?>>
-            <div class="dv-r-label">Click action</div>
+            <div class="dv-r-label"><?= dv_e('Click action') ?></div>
             <div class="dv-r-field">
               <select name="TOOL_HEADER_CLICK_ACTION" class="dv-select">
-                <option value="main"     <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'main'     ? 'selected' : '' ?>>Open Main</option>
-                <option value="widget"   <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'widget'   ? 'selected' : '' ?>>Open Dashboard</option>
-                <option value="tool"     <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'tool'     ? 'selected' : '' ?>>Open Tool</option>
-                <option value="settings" <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'settings' ? 'selected' : '' ?>>Open Settings</option>
+                <option value="main"     <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'main'     ? 'selected' : '' ?>><?= dv_e('Open Main') ?></option>
+                <option value="widget"   <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'widget'   ? 'selected' : '' ?>><?= dv_e('Open Dashboard') ?></option>
+                <option value="tool"     <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'tool'     ? 'selected' : '' ?>><?= dv_e('Open Tool') ?></option>
+                <option value="settings" <?= ($cfg['TOOL_HEADER_CLICK_ACTION'] ?? 'main') === 'settings' ? 'selected' : '' ?>><?= dv_e('Open Settings') ?></option>
               </select>
-              <span class="dv-r-desc">Where clicking the header indicator takes you</span>
+              <span class="dv-r-desc"><?= dv_e('Where clicking the header indicator takes you') ?></span>
             </div>
           </div>
         </div>
 
         <div class="dv-r">
-          <div class="dv-r-label">Used column</div>
+          <div class="dv-r-label"><?= dv_e('Used column') ?></div>
           <div class="dv-r-field">
             <?= $toggle('TOOL_SHOW_USED_COLUMN', $cfg['TOOL_SHOW_USED_COLUMN'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Show the used size next to the percentage in the USED column, formatted the same way as the disk size</span>
+            <span class="dv-r-desc"><?= dv_e('Show the used size next to the percentage in the USED column, formatted the same way as the disk size') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Disk activity bar</div>
+          <div class="dv-r-label"><?= dv_e('Disk activity bar') ?></div>
           <div class="dv-r-field">
             <?= $toggle('TOOL_SHOW_ACTIVITY', $cfg['TOOL_SHOW_ACTIVITY'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Show a thin disk-activity bar under the read/write speeds, filled to how busy each disk is. SSD and NVMe drives stay blue; spinning drives go green, then amber and red as they get busier</span>
+            <span class="dv-r-desc"><?= dv_e('Show a thin disk-activity bar under the read/write speeds, filled to how busy each disk is. SSD and NVMe drives stay blue; spinning drives go green, then amber and red as they get busier') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Activity warning %</div>
+          <div class="dv-r-label"><?= dv_e('Activity warning %') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_ACTIVITY_WARN_PCT" min="1" max="99" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_ACTIVITY_WARN_PCT'] ?? '95'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtActWarn">
-            <span class="dv-r-desc">Activity level at which a spinning disk's bar turns amber. Must be lower than the critical value. Does not apply to SSD or NVMe</span>
+            <span class="dv-r-desc"><?= dv_e("Activity level at which a spinning disk's bar turns amber. Must be lower than the critical value. Does not apply to SSD or NVMe") ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Activity critical %</div>
+          <div class="dv-r-label"><?= dv_e('Activity critical %') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_ACTIVITY_CRIT_PCT" min="2" max="100" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_ACTIVITY_CRIT_PCT'] ?? '98'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtActCrit">
-            <span class="dv-r-desc">Activity level at which a spinning disk's bar turns red. Must be higher than the warning value. Does not apply to SSD or NVMe</span>
+            <span class="dv-r-desc"><?= dv_e("Activity level at which a spinning disk's bar turns red. Must be higher than the warning value. Does not apply to SSD or NVMe") ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Decimal in used %</div>
+          <div class="dv-r-label"><?= dv_e('Decimal in used %') ?></div>
           <div class="dv-r-field">
             <?= $toggle('TOOL_SHOW_DECIMAL_PCT', $cfg['TOOL_SHOW_DECIMAL_PCT'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Show two decimal places in the used percentage column ("65.43%" instead of "65%")</span>
+            <span class="dv-r-desc"><?= dv_e('Show two decimal places in the used percentage column ("65.43%" instead of "65%")') ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Identification tooltip</div>
+          <div class="dv-r-label"><?= dv_e('Identification tooltip') ?></div>
           <div class="dv-r-field">
             <?= $toggleShow('TOOL_SHOW_ID_TOOLTIP', $cfg['TOOL_SHOW_ID_TOOLTIP'] ?? '1', '1') ?>
-            <span class="dv-r-desc">Show the drive's identification (model, serial and device node) in a tooltip when you hover over the disk name, like the Main page Identification column</span>
+            <span class="dv-r-desc"><?= dv_e("Show the drive's identification (model, serial and device node) in a tooltip when you hover over the disk name, like the Main page Identification column") ?></span>
           </div>
         </div>
         <div class="dv-r">
-          <div class="dv-r-label">Space severity highlighting</div>
+          <div class="dv-r-label"><?= dv_e('Space severity highlighting') ?></div>
           <div class="dv-r-field">
             <?php
               $toolSevMode = (string)($cfg['TOOL_SPACE_SEVERITY_MODE'] ?? 'inherit');
               if (!in_array($toolSevMode, $rules['SPACE_SEVERITY_MODE'], true)) $toolSevMode = 'inherit';
             ?>
             <select name="TOOL_SPACE_SEVERITY_MODE" id="dvtSpaceSeverityMode" class="dv-select">
-              <option value="inherit"  <?= $toolSevMode === 'inherit'  ? 'selected' : '' ?>>Inherit from Unraid (default)</option>
-              <option value="custom"   <?= $toolSevMode === 'custom'   ? 'selected' : '' ?>>Custom thresholds (%)</option>
-              <option value="free"     <?= $toolSevMode === 'free'     ? 'selected' : '' ?>>Custom free space (GB)</option>
-              <option value="disabled" <?= $toolSevMode === 'disabled' ? 'selected' : '' ?>>Disabled</option>
+              <option value="inherit"  <?= $toolSevMode === 'inherit'  ? 'selected' : '' ?>><?= dv_e('Inherit from Unraid (default)') ?></option>
+              <option value="custom"   <?= $toolSevMode === 'custom'   ? 'selected' : '' ?>><?= dv_e('Custom thresholds (%)') ?></option>
+              <option value="free"     <?= $toolSevMode === 'free'     ? 'selected' : '' ?>><?= dv_e('Custom free space (GB)') ?></option>
+              <option value="disabled" <?= $toolSevMode === 'disabled' ? 'selected' : '' ?>><?= dv_e('Disabled') ?></option>
             </select>
-            <span class="dv-r-desc">Inherit uses Unraid's warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.</span>
+            <span class="dv-r-desc"><?= dv_e("Inherit uses Unraid's warning and critical percentages. Custom lets you set your own, as percentages or as free space left on the array disks. Disabled turns the colour shift off entirely.") ?></span>
           </div>
         </div>
         <div class="dv-r" data-dvt-show-when="free"<?= $toolSevMode === 'free' ? '' : ' hidden' ?>>
-          <div class="dv-r-label">Warning below (GB free)</div>
+          <div class="dv-r-label"><?= dv_e('Warning below (GB free)') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_WARNING_GB" min="2" max="99999" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_WARNING_GB'] ?? '150'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtSpaceWarnGb">
-            <span class="dv-r-desc">Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.</span>
+            <span class="dv-r-desc"><?= dv_e("Free space below which an array disk turns amber. Must be higher than the critical value. Pools and unassigned devices keep Unraid's percentages.") ?></span>
           </div>
         </div>
         <div class="dv-r" data-dvt-show-when="free"<?= $toolSevMode === 'free' ? '' : ' hidden' ?>>
-          <div class="dv-r-label">Critical below (GB free)</div>
+          <div class="dv-r-label"><?= dv_e('Critical below (GB free)') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_CRITICAL_GB" min="1" max="99998" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_CRITICAL_GB'] ?? '75'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtSpaceCritGb">
-            <span class="dv-r-desc">Free space below which an array disk turns red. Must be lower than the warning value.</span>
+            <span class="dv-r-desc"><?= dv_e('Free space below which an array disk turns red. Must be lower than the warning value.') ?></span>
           </div>
         </div>
         <div class="dv-r" data-dvt-show-when="custom"<?= $toolSevMode === 'free' ? ' hidden' : '' ?>>
-          <div class="dv-r-label">Custom warning percentage</div>
+          <div class="dv-r-label"><?= dv_e('Custom warning percentage') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_WARNING_PCT" min="1" max="99" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_WARNING_PCT'] ?? '70'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtSpaceWarn">
-            <span class="dv-r-desc">Percentage used at which a disk's % column turns amber. Must be lower than the critical value.</span>
+            <span class="dv-r-desc"><?= dv_e("Percentage used at which a disk's % column turns amber. Must be lower than the critical value.") ?></span>
           </div>
         </div>
         <div class="dv-r" data-dvt-show-when="custom"<?= $toolSevMode === 'free' ? ' hidden' : '' ?>>
-          <div class="dv-r-label">Custom critical percentage</div>
+          <div class="dv-r-label"><?= dv_e('Custom critical percentage') ?></div>
           <div class="dv-r-field">
             <input type="number" name="TOOL_SPACE_CRITICAL_PCT" min="2" max="100" step="1"
                    value="<?= htmlspecialchars((string)($cfg['TOOL_SPACE_CRITICAL_PCT'] ?? '90'), ENT_QUOTES) ?>"
                    class="dv-input dv-input--num" id="dvtSpaceCrit">
-            <span class="dv-r-desc">Percentage used at which a disk's % column turns red. Must be higher than the warning value.</span>
+            <span class="dv-r-desc"><?= dv_e("Percentage used at which a disk's % column turns red. Must be higher than the warning value.") ?></span>
           </div>
         </div>
       </div>
@@ -768,12 +774,12 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
     <div class="dv-sec closed" id="dvtSecVisibility">
       <div class="dv-sec-hd">
-        <span>Device visibility</span>
-        <span class="dv-pill">Hide devices from the Tool page</span>
+        <span><?= dv_e('Device visibility') ?></span>
+        <span class="dv-pill"><?= dv_e('Hide devices from the Tool page') ?></span>
         <span class="dv-sec-arrow">&#9650;</span>
       </div>
       <div class="dv-sec-bd">
-        <div class="dv-r-desc dv-r-desc--warn dv-r-desc--block"><i class="fa fa-info-circle" aria-hidden="true"></i><span>Pick which unassigned devices and single-disk pools show on the Tool page. Matched by stable id, so a hidden device stays hidden after a reboot or a reconnect. <b>The widget keeps its own separate list.</b> Array, parity, pool members and boot are never listed</span></div>
+        <div class="dv-r-desc dv-r-desc--warn dv-r-desc--block"><i class="fa fa-info-circle" aria-hidden="true"></i><span><?= dv_h('Pick which unassigned devices and single-disk pools show on the Tool page. Matched by stable id, so a hidden device stays hidden after a reboot or a reconnect. {strong}The widget keeps its own separate list.{end} Array, parity, pool members and boot are never listed', $strong) ?></span></div>
         <?= $dvRenderVis('TOOL_HIDDEN_DEVICES', $cfg['TOOL_HIDDEN_DEVICES'] ?? '') ?>
       </div>
     </div>
@@ -781,16 +787,16 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
 
   <div class="dv-actions-bar">
     <?php if ($dv_save_error !== ''): ?>
-      <div class="dv-save-error" role="alert"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <?= htmlspecialchars($dv_save_error, ENT_QUOTES) ?></div>
+      <div class="dv-save-error" role="alert"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <?= dv_e($dv_save_error) ?></div>
     <?php endif; ?>
-    <button type="submit" name="#apply" value="apply" id="dvApplyBtn" class="dv-action-btn dv-action-btn--apply" title="Save settings">
-      <i class="fa fa-check" aria-hidden="true"></i> Apply
+    <button type="submit" name="#apply" value="apply" id="dvApplyBtn" class="dv-action-btn dv-action-btn--apply" title="<?= dv_e('Save settings') ?>">
+      <i class="fa fa-check" aria-hidden="true"></i> <?= dv_e('Apply') ?>
     </button>
-    <button type="button" id="dvResetBtn" class="dv-action-btn dv-action-btn--reset" title="Reset to defaults">
-      <i class="fa fa-undo" aria-hidden="true"></i> Reset to Defaults
+    <button type="button" id="dvResetBtn" class="dv-action-btn dv-action-btn--reset" title="<?= dv_e('Reset to defaults') ?>">
+      <i class="fa fa-undo" aria-hidden="true"></i> <?= dv_e('Reset to Defaults') ?>
     </button>
-    <button type="button" class="dv-action-btn dv-action-btn--done" onclick="done()" title="Return to Settings">
-      <i class="fa fa-arrow-left" aria-hidden="true"></i> Done
+    <button type="button" class="dv-action-btn dv-action-btn--done" onclick="done()" title="<?= dv_e('Return to Settings') ?>">
+      <i class="fa fa-arrow-left" aria-hidden="true"></i> <?= dv_e('Done') ?>
     </button>
   </div>
 
@@ -800,13 +806,17 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
   <div class="dv-footer-links">
     <a href="https://github.com/Lazaros-Chalkidis/unraid-diskviewer/issues"
        class="dv-footer-link"
-       target="_blank" rel="noopener">Support</a>
+       target="_blank" rel="noopener"><?= dv_e('Support') ?></a>
     <span class="dv-footer-sep" aria-hidden="true"></span>
     <a href="https://github.com/Lazaros-Chalkidis/unraid-diskviewer/blob/main/GUIDE.md"
        class="dv-footer-link"
-       target="_blank" rel="noopener">Guide</a>
+       target="_blank" rel="noopener"><?= dv_e('Guide') ?></a>
     <span class="dv-footer-sep" aria-hidden="true"></span>
-    <a href="#" id="dvCreditsLink" class="dv-footer-link">Credits</a>
+    <a href="https://forums.unraid.net/topic/201164-plugin-disk-viewer/"
+       class="dv-footer-link"
+       target="_blank" rel="noopener"><?= dv_e('Forum Thread') ?></a>
+    <span class="dv-footer-sep" aria-hidden="true"></span>
+    <a href="#" id="dvCreditsLink" class="dv-footer-link"><?= dv_e('Credits') ?></a>
   </div>
   <span class="dv-version-badge">v<?= htmlspecialchars($plugin_version, ENT_QUOTES) ?></span>
 </div>
@@ -821,21 +831,27 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
           <img src="/plugins/diskviewer/img/avatar.png" alt="Lazaros Chalkidis" class="dv-credits-avatar">
         </div>
         <div class="dv-credits-name">Lazaros Chalkidis</div>
-        <div class="dv-credits-role">Author</div>
+        <div class="dv-credits-role"><?= dv_e('Author') ?></div>
       </div>
 
       <div class="dv-credits-right">
         <div class="dv-credits-title-row">
           <span class="dv-credits-title">Disk Viewer</span>
-          <span class="dv-credits-suite">part of VIEWERS Suite</span>
+          <span class="dv-credits-suite"><?= dv_e('part of VIEWERS Suite') ?></span>
         </div>
-        <div class="dv-credits-desc">A real-time disk monitor for your Unraid array, cache, pool and unassigned devices.</div>
+        <div class="dv-credits-desc"><?= dv_e('A real-time disk monitor for your Unraid array, cache, pool and unassigned devices.') ?></div>
         <div class="dv-credits-links">
           <a href="https://github.com/Lazaros-Chalkidis" target="_blank" rel="noopener" class="dv-credits-link">
-            <i class="fa fa-github"></i><span>GitHub Profile</span><i class="fa fa-external-link dv-credits-link-ext"></i>
+            <i class="fa fa-github"></i><span><?= dv_e('GitHub Profile') ?></span><i class="fa fa-external-link dv-credits-link-ext"></i>
           </a>
           <a href="https://github.com/Lazaros-Chalkidis/unraid-diskviewer/issues" target="_blank" rel="noopener" class="dv-credits-link">
-            <i class="fa fa-exclamation-circle"></i><span>Support</span><i class="fa fa-external-link dv-credits-link-ext"></i>
+            <i class="fa fa-exclamation-circle"></i><span><?= dv_e('Support') ?></span><i class="fa fa-external-link dv-credits-link-ext"></i>
+          </a>
+          <a href="https://github.com/Lazaros-Chalkidis/unraid-diskviewer/blob/main/GUIDE.md" target="_blank" rel="noopener" class="dv-credits-link">
+            <i class="fa fa-book"></i><span><?= dv_e('Guide') ?></span><i class="fa fa-external-link dv-credits-link-ext"></i>
+          </a>
+          <a href="https://forums.unraid.net/topic/201164-plugin-disk-viewer/" target="_blank" rel="noopener" class="dv-credits-link">
+            <i class="fa fa-comments"></i><span><?= dv_e('Forum Thread') ?></span><i class="fa fa-external-link dv-credits-link-ext"></i>
           </a>
         </div>
       </div>
@@ -845,9 +861,9 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
         <?php if ($plugin_version !== 'dev'): ?>
           <span class="dv-credits-version">v<?= htmlspecialchars($plugin_version, ENT_QUOTES) ?></span>
         <?php endif; ?>
-        <span class="dv-credits-copy">Copyright &copy; 2026 Disk Viewer - Lazaros Chalkidis</span>
+        <span class="dv-credits-copy">Copyright &copy; 2026-27 Disk Viewer - Lazaros Chalkidis</span>
       </div>
-      <button type="button" id="dvCreditsOkBtn" class="dv-credits-ok-btn">OK</button>
+      <button type="button" id="dvCreditsOkBtn" class="dv-credits-ok-btn"><?= dv_e('OK') ?></button>
     </div>
   </div>
 </div>
@@ -861,17 +877,18 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
           <polyline points="5 12 10 17 19 8"></polyline>
         </svg>
       </div>
-      <div id="dvNoticeTitle" style="font-size:1.2em;font-weight:700;margin-bottom:0.6rem;">Notice</div>
-      <div id="dvNoticeBody" style="font-size:0.95em;line-height:1.55;opacity:0.75;"></div>
+      <div id="dvNoticeTitle" style="font-size:1.2em;font-weight:700;margin-bottom:0.6rem;"><?= dv_e('Notice') ?></div>
+      <div id="dvNoticeBody" style="font-size:0.95em;line-height:1.55;color:var(--dv-c-text-mid);"></div>
     </div>
     <div class="dv-credits-footer" style="justify-content:center;">
-      <button type="button" id="dvNoticeOkBtn" style="background:#f47d42;border:1px solid #f47d42;color:#fff;padding:0.5rem 2.5rem;font-size:0.9em;font-weight:600;border-radius:4px;cursor:pointer;">OK</button>
+      <button type="button" id="dvNoticeOkBtn" style="padding:0.5rem 2.5rem;font-size:0.9em;font-weight:600;border-radius:4px;cursor:pointer;"><?= dv_e('OK') ?></button>
     </div>
   </div>
 </div>
 
 </form>
 
+<?= dv_i18n_script() ?>
 <script src="/plugins/diskviewer/js/diskviewer-theme.js?v=<?= (string)@filemtime('/usr/local/emhttp/plugins/diskviewer/js/diskviewer-theme.js') ?>"></script>
 <script>
 (function(){
@@ -913,8 +930,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             if (hidden) hidden.value = cb.checked ? '1' : '0';
             var txt = cb.closest('.dv-r-field').querySelector('.dv-toggle-txt');
             if (txt) {
-                var isShow = txt.textContent.trim() === 'Show' || txt.textContent.trim() === 'Hide';
-                txt.textContent = cb.checked ? (isShow ? 'Show' : 'Enabled') : (isShow ? 'Hide' : 'Disabled');
+                txt.textContent = txt.getAttribute(cb.checked ? 'data-on' : 'data-off');
                 txt.classList.toggle('on',  cb.checked);
                 txt.classList.toggle('off', !cb.checked);
             }
@@ -931,8 +947,9 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             [['ACTIVITY_WARN_PCT', 'ACTIVITY_CRIT_PCT'], ['SPACE_WARNING_PCT', 'SPACE_CRITICAL_PCT'], ['SPACE_WARNING_GB', 'SPACE_CRITICAL_GB', 'lower']].forEach(function(pair){
                 var warn = form.elements[(tool ? 'TOOL_' : '') + pair[0]];
                 var crit = form.elements[(tool ? 'TOOL_' : '') + pair[1]];
-                var side = pair[2] || 'higher';
-                if (warn && crit) crit.setCustomValidity((side === 'lower' ? +crit.value < +warn.value : +crit.value > +warn.value) ? '' : 'Must be ' + side + ' than the warning value');
+                var lower = pair[2] === 'lower';
+                if (warn && crit) crit.setCustomValidity((lower ? +crit.value < +warn.value : +crit.value > +warn.value) ? ''
+                    : DVI18n.t(lower ? 'Must be lower than the warning value' : 'Must be higher than the warning value'));
             });
             var bad = panel && panel.querySelector(':invalid');
             if (bad) {
@@ -944,7 +961,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             }
             setTimeout(function(){
                 applyBtn.disabled  = true;
-                applyBtn.innerHTML = '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Saving\u2026';
+                applyBtn.innerHTML = '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> ' + DVI18n.e('Saving\u2026');
             }, 0);
         });
     }
@@ -973,8 +990,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             cb.checked = DV_DEFAULTS[name] === '1';
             var txt = cb.closest('.dv-r-field').querySelector('.dv-toggle-txt');
             if (txt) {
-                var isShow = txt.textContent.trim() === 'Show' || txt.textContent.trim() === 'Hide';
-                txt.textContent = cb.checked ? (isShow ? 'Show' : 'Enabled') : (isShow ? 'Hide' : 'Disabled');
+                txt.textContent = txt.getAttribute(cb.checked ? 'data-on' : 'data-off');
                 txt.className = 'dv-toggle-txt ' + (cb.checked ? 'on' : 'off');
             }
         });
@@ -996,10 +1012,10 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
         dvUpdateSpaceSeverityRows();
         dvtUpdateSpaceSeverityRows();
         dvShowNotice(
-            (isTool ? 'Tool settings reset' : 'Widget settings reset'),
-            'The ' + (isTool ? 'Tool' : 'Widget') + ' settings have been restored to their '
-              + 'default values. Click '
-              + '<span style="color:var(--dv-accent-text);font-weight:600;">Apply</span> to save.'
+            DVI18n.t(isTool ? 'Tool settings reset' : 'Widget settings reset'),
+            DVI18n.h(isTool ? 'The Tool settings have been restored to their default values. Click {apply} to save.'
+                            : 'The Widget settings have been restored to their default values. Click {apply} to save.',
+                { apply: '<span style="color:var(--dv-accent-text);font-weight:600;">' + DVI18n.e('Apply') + '</span>' })
         );
     }
 
@@ -1039,7 +1055,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
             return;
         }
 
-        nTitle.textContent = title || 'Notice';
+        nTitle.textContent = title || DVI18n.t('Notice');
         nBody.innerHTML    = bodyHtml || '';
         nModal.style.display = 'flex';
     }
@@ -1118,7 +1134,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
                 var hiddenSet = {};
                 (input.value || '').split(/\s+/).forEach(function(id){ if (id) hiddenSet[id] = true; });
                 if (!devices.length) {
-                    listEl.innerHTML = '<div class="dv-vis-empty">No unassigned devices or single-disk pools were found.</div>';
+                    listEl.innerHTML = '<div class="dv-vis-empty">' + DVI18n.e('No unassigned devices or single-disk pools were found.') + '</div>';
                     return;
                 }
                 function cellHtml(d){
@@ -1137,7 +1153,7 @@ $dvRenderVis = function(string $field, $hiddenRaw) use ($dvHideableBy) {
                 ['unassigned', 'pool'].forEach(function(cat){
                     var list = groups[cat];
                     if (!list.length) return;
-                    html += '<div class="dv-vis-group">' + (cat === 'unassigned' ? 'Unassigned' : 'Single-disk pools') + '</div><div class="dv-vis-rows">';
+                    html += '<div class="dv-vis-group">' + DVI18n.e(cat === 'unassigned' ? 'Unassigned' : 'Single-disk pools') + '</div><div class="dv-vis-rows">';
                     for (var i = 0; i < list.length; i += 3) {
                         html += '<div class="dv-vis-grid-row">';
                         var n = 0;

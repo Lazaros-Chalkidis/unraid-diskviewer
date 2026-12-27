@@ -1,6 +1,6 @@
 /* ============================================================================
    DISK VIEWER
-   Copyright (C) 2026 Lazaros Chalkidis
+   Copyright (C) 2026-27 Lazaros Chalkidis
    License: GPLv3
    ========================================================================= */
 
@@ -33,7 +33,8 @@ function DiskViewerButton(){
     var SEV_COLOR = {
         ok:       '#4caf50',
         warning:  '#ef9f27',
-        critical: '#e24b4a'
+        critical: '#e24b4a',
+        none:     '#8a8a8a'
     };
 
     var THERMO_SVG =
@@ -237,7 +238,7 @@ function DiskViewerButton(){
             'line-height:1.5;' +
             'white-space:nowrap;' +
             'pointer-events:none;' +
-            'max-width:360px;';
+            'max-width:calc(100vw - 16px);';
         document.body.appendChild(diskTooltip);
 
         function showHeaderTooltip(){
@@ -278,7 +279,7 @@ function DiskViewerButton(){
         if (!issues || issues.length === 0) {
             diskTooltip.innerHTML =
                 '<div style="color:' + tooltipSev.ok + ';font-weight:600;text-align:center;padding:2px 0;">' +
-                'All disks are OK</div>';
+                DVI18n.e('All disks are OK') + '</div>';
             return;
         }
         var axisLabel = { health: 'SMART', errors: 'ERRORS', temp: 'TEMP', used: 'USED' };
@@ -288,14 +289,13 @@ function DiskViewerButton(){
         for (var i = 0; i < issues.length; i++) {
             var it    = issues[i] || {};
             var color = sevColor[it.severity] || tooltipText;
-            var name  = String(it.name  || '?').toUpperCase();
+            var text  = DVI18n.issue(it);
 
-            var ax    = (it.axis === 'errors' || it.by_free) ? '' : (axisLabel[it.axis] || String(it.axis || '').toUpperCase());
-            var label = String(it.label || '');
+            var ax    = (it.axis === 'errors' || it.by_free) ? '' : DVI18n.t(axisLabel[it.axis] || String(it.axis || '').toUpperCase());
             cells +=
-                '<span style="font-weight:600;text-align:left;color:' + color + ';">'                                  + escapeHtml(name)  + '</span>' +
-                '<span style="font-size:10px;font-weight:700;letter-spacing:0.04em;color:' + color + ';">'             + escapeHtml(ax)    + '</span>' +
-                '<span style="font-weight:700;text-align:right;color:' + color + ';">'                                 + escapeHtml(label) + '</span>';
+                '<span style="font-weight:600;text-align:left;color:' + color + ';">'                                  + escapeHtml(text.name)  + '</span>' +
+                '<span style="font-size:10px;font-weight:700;letter-spacing:0.04em;color:' + color + ';">'             + escapeHtml(ax)         + '</span>' +
+                '<span style="font-weight:700;text-align:right;color:' + color + ';">'                                 + escapeHtml(text.label) + '</span>';
         }
         diskTooltip.innerHTML =
             '<div style="display:grid;grid-template-columns:auto auto auto;gap:3px 14px;align-items:center;">' + cells + '</div>';
@@ -354,33 +354,43 @@ function DiskViewerButton(){
         renderTooltip(issues);
     }
 
-    var pollBusy = false;
+    var pollBusy = false, switchedOff = false, lastGood = Date.now(), lastIssues = [];
+
+    function noResponse(){
+        applyState('none', 'none', 'none', 'none', lastIssues, false);
+        var since = new Date(lastGood).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        var known = lastIssues.length ? '<div style="font-size:10px;opacity:.7;padding:3px 0 4px;">' + DVI18n.e('Last known state') + '</div>' + diskTooltip.innerHTML : '';
+        diskTooltip.innerHTML = '<div style="color:' + tooltipSev.critical + ';font-weight:600;padding:2px 0;">' + DVI18n.e('No response since {time}', { time: since }) + '</div>' + known;
+    }
 
     function poll(){
         if (pollBusy) return;
         pollBusy = true;
+        var ok = false;
         var x = new XMLHttpRequest();
         x.open('GET', '/plugins/diskviewer/include/diskviewer_header.php?t=' + Date.now());
         x.timeout = 5000;
         x.onload = function(){
+            if (x.status !== 200) return;
             try {
-                var r = JSON.parse(x.responseText) || {};
-                var t = typeof r.temp_severity    === 'string' ? r.temp_severity    : 'ok';
-                var h = typeof r.health_severity  === 'string' ? r.health_severity  : 'ok';
-                var u = typeof r.util_severity    === 'string' ? r.util_severity    : 'ok';
-                var e = typeof r.errors_severity  === 'string' ? r.errors_severity  : 'ok';
-                var tb = (r.temp_blink === true);
+                var r = JSON.parse(x.responseText);
+                var t = r.temp_severity, h = r.health_severity, u = r.util_severity, e = r.errors_severity;
+                if (![t, h, u, e].every(function(v){ return /^(ok|warning|critical|off)$/.test(v); })) return;
 
-                var ca = (typeof r.click_action === 'string') ? r.click_action : 'main';
+                var ca = r.click_action;
                 if (ca !== 'main' && ca !== 'widget' && ca !== 'tool' && ca !== 'settings') ca = 'main';
                 window.diskviewerHeaderAction = ca;
-                var issues = Array.isArray(r.disk_issues) ? r.disk_issues : [];
-                applyState(t, h, u, e, issues, tb);
-            } catch(e2){
-                navItem.classList.remove('dv-on');
-            }
+                switchedOff = t === 'off';
+                lastGood    = Date.now();
+                lastIssues  = Array.isArray(r.disk_issues) ? r.disk_issues : [];
+                applyState(t, h, u, e, lastIssues, r.temp_blink === true);
+                ok = true;
+            } catch(e2){}
         };
-        x.onloadend = function(){ pollBusy = false; };
+        x.onloadend = function(){
+            pollBusy = false;
+            if (!ok && !switchedOff) noResponse();
+        };
         x.send();
     }
 

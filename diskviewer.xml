@@ -12,7 +12,11 @@
   <Icon>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/source/img/diskviewerplugin.png</Icon>
   <License>GPL v3</License>
   <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/widget1.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/header-badge.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/settings1.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/tool1.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/widget-status.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/widget-spin.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/header-badge.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/widget-white.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/phone-widget.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Lazaros-Chalkidis/unraid-diskviewer/main/screenshots/pc/settings1.png</Screenshot>
 </Plugin>
