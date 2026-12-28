@@ -1,6 +1,16 @@
 
 # Disk Viewer
 
+## Version 2026.12.28
+
+### New Features
+- The plugin comes in Chinese (Simplified and Traditional), Portuguese (Brazil and Portugal), Russian and Swedish too. As with the other languages, it follows the one set in Unraid.
+
+### Fixed
+- Tool page on a phone: the lists of the status bar ran off the left edge of the screen. The bar stays on the right now and its lists fit in the page.
+- Dashboard tile: the text of a failed spin went away early when the tile refreshed in the meantime. It stays for its three seconds now.
+- Tool page: the text of a failed spin showed in the top left corner of the window when the table refreshed right after the click. It shows next to the disk now.
+
 ## Version 2026.12.27
 
 ### New Features

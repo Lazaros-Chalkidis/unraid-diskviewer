@@ -1002,7 +1002,8 @@
                 if (r.ok) { refreshOverview(); return; }
                 btn.classList.remove('dvt-bolt--busy');
                 btn.disabled = false;
-                holdTip(btn, DVI18n.t('Spin failed: {error}', { error: DVI18n.t(r.error || 'no response') }), 'left', 3000);
+                var at = host.querySelector('button.dvt-bolt[data-dvt-name="' + CSS.escape(name) + '"]');
+                if (at) holdTip(at, DVI18n.t('Spin failed: {error}', { error: DVI18n.t(r.error || 'no response') }), 'left', 3000);
             });
         });
     }

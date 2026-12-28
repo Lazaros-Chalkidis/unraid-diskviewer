@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
  <!ENTITY name      "diskviewer">
  <!ENTITY author    "Lazaros Chalkidis">
- <!ENTITY version   "2026.12.27">
+ <!ENTITY version   "2026.12.28">
  <!ENTITY branch    "main">
  <!ENTITY gitURL    "https://github.com/Lazaros-Chalkidis/unraid-diskviewer">
  <!ENTITY pluginURL "&gitURL;/releases/download/&version;/&name;-&version;.txz">
  <!ENTITY selfURL   "&gitURL;/raw/&branch;/&name;.plg">
- <!ENTITY md5       "5bc0437bc52d7028fe3a5f01b1709013">
+ <!ENTITY md5       "61df504db7baf97a100f6d11f47fc963">
  <!ENTITY launch    "Settings/DiskViewerSettings">
 ]>
 
@@ -27,6 +27,16 @@ A compact dashboard widget that replaces Unraid's per-pool disk widgets with a s
 <![CDATA[
 
 # Disk Viewer
+
+## Version 2026.12.28
+
+### New Features
+- The plugin comes in Chinese (Simplified and Traditional), Portuguese (Brazil and Portugal), Russian and Swedish too. As with the other languages, it follows the one set in Unraid.
+
+### Fixed
+- Tool page on a phone: the lists of the status bar ran off the left edge of the screen. The bar stays on the right now and its lists fit in the page.
+- Dashboard tile: the text of a failed spin went away early when the tile refreshed in the meantime. It stays for its three seconds now.
+- Tool page: the text of a failed spin showed in the top left corner of the window when the table refreshed right after the click. It shows next to the disk now.
 
 ## Version 2026.12.27
 

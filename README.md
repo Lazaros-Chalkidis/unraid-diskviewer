@@ -27,7 +27,7 @@ A compact dashboard widget that replaces Unraid's per-pool disk widgets with a s
 - Identification: Hover a disk name for its model, serial number, and device name
 - Auto Refresh: Configurable polling interval for live disk state, set separately for the widget and the tool
 - Theme-Aware: Follows the active Unraid theme, with its own colours for black, white, azure, and gray
-- Languages: English, German, Greek, French, Italian, and Spanish. The plugin follows the language set in Unraid and shows English for any other
+- Languages: English, Chinese (Simplified and Traditional), French, German, Greek, Italian, Portuguese (Brazil and Portugal), Russian, Spanish, and Swedish. The plugin follows the language set in Unraid and shows English for any other
 - Mobile Responsive: Works on all screen sizes. The widget keeps the columns that fit, the Tools table scrolls sideways
 - Persistent SMART Cache: A background task reads SMART from whichever disks are awake, never spinning one up, so the SMART columns stay filled while disks sleep. The readings are kept in RAM and copied to the flash config at array stop, so they survive reboots and plugin updates
 - Settings Page: Standalone settings at Settings > Disk Viewer Settings, with per-tab Apply and Reset and browser-native form submission
@@ -134,10 +134,26 @@ Every server, disk, and serial number in the pictures is made up.
   </tr>
   <tr>
     <td width="50%"><img src="screenshots/pc/lang-spanish.png" alt="Spanish"></td>
-    <td width="50%"><img src="screenshots/pc/lang-settings.png" alt="The settings page in Greek"></td>
+    <td width="50%"><img src="screenshots/pc/lang-portuguese.png" alt="Portuguese"></td>
   </tr>
   <tr>
     <td align="center">Spanish</td>
+    <td align="center">Portuguese</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/pc/lang-russian.png" alt="Russian"></td>
+    <td width="50%"><img src="screenshots/pc/lang-swedish.png" alt="Swedish"></td>
+  </tr>
+  <tr>
+    <td align="center">Russian</td>
+    <td align="center">Swedish</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/pc/lang-chinese.png" alt="Chinese"></td>
+    <td width="50%"><img src="screenshots/pc/lang-settings.png" alt="The settings page in Greek"></td>
+  </tr>
+  <tr>
+    <td align="center">Chinese</td>
     <td align="center">The settings page in Greek</td>
   </tr>
 </table>
@@ -318,6 +334,8 @@ The widget and the tool poll the backend at their configured intervals. The back
 ./build.sh --help           # every form
 ```
 
+The version is the build date. A release build stops unless the top entry of `CHANGELOG.md` is the version being built.
+
 ### Translations
 
 The English text in the code is the key of a message, and every other language is one file in `source/languages/`. To add a language, copy `de_DE.js` to the code Unraid uses for it, for example `nl_NL.js`, and translate the values. Keys and placeholders in curly brackets, such as `{count}`, stay as they are. A message that is missing shows in English. The headings of the widget (`SIZE`, `TEMP`, `H`) sit over narrow columns and need short words.
@@ -349,7 +367,13 @@ unraid-diskviewer/
 │   │   ├── el_GR.js
 │   │   ├── es_ES.js
 │   │   ├── fr_FR.js
-│   │   └── it_IT.js
+│   │   ├── it_IT.js
+│   │   ├── pt_BR.js
+│   │   ├── pt_PT.js
+│   │   ├── ru_RU.js
+│   │   ├── sv_SE.js
+│   │   ├── zh_CN.js
+│   │   └── zh_TW.js
 │   ├── img/
 │   │   ├── avatar.png
 │   │   ├── diskviewer.png

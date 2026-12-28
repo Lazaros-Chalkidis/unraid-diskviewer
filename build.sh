@@ -62,6 +62,16 @@ else
 fi
 
 if [[ -f CHANGELOG.md ]]; then
+    CHANGELOG_TITLE="$(grep -m1 '^# ' CHANGELOG.md | sed -E 's/^#[[:space:]]+//; s/[[:space:]]+$//' || true)"
+    if [[ "$CHANGELOG_TITLE" != "Disk Viewer" ]]; then
+        echo "CHANGELOG.md title is ${CHANGELOG_TITLE:-missing}, this build is Disk Viewer. Nothing was built."
+        exit 1
+    fi
+    CHANGELOG_TOP="$(grep -m1 '^## ' CHANGELOG.md | sed -E 's/^## Version[[:space:]]+//; s/[[:space:]]+$//' || true)"
+    if [[ "$BRANCH" == "main" && "$CHANGELOG_TOP" != "$VERSION" ]]; then
+        echo "CHANGELOG.md top entry is ${CHANGELOG_TOP:-missing}, this build is ${VERSION}. Nothing was built."
+        exit 1
+    fi
     CHANGES_BLOCK="$(sed 's/]]>/]]\&gt;/g' CHANGELOG.md)"
 else
     CHANGES_BLOCK="### ${VERSION}"

@@ -656,6 +656,7 @@
         applyContainerHeight();
         updateDragHandleVisibility();
         if (bulkText) showBulkText();
+        for (var name in spinFails) showFail(spinToast(name), spinFails[name].text);
     }
 
     function applyContainerHeight(){
@@ -1043,16 +1044,11 @@
             var dir  = btn.getAttribute('data-dv-spin');
             var name = btn.getAttribute('data-dv-name') || '';
             if (!name || !dir) return;
-            var row = btn.closest('.dv-row');
-            var toast = row ? row.querySelector('.dv-row-toast') : null;
+            if (spinFails[name]) holdSpinFail(name, '');
             btn.disabled = true;
             btn.classList.add('dv-bolt--busy');
             spinRequest(name, btn.getAttribute('data-dv-id'), dir, function(ok, err){
-                if (!ok && toast) {
-                    toast.className = 'dv-row-toast dv-row-toast--crit dv-row-toast--list dv-row-toast--show';
-                    toast.innerHTML = '\u26A0 ' + DVI18n.e('Spin failed: {error}', { error: DVI18n.t(err || 'unknown') });
-                    setTimeout(function(){ toast.className = 'dv-row-toast'; }, 3000);
-                }
+                if (!ok) holdSpinFail(name, '\u26A0 ' + DVI18n.t('Spin failed: {error}', { error: DVI18n.t(err || 'unknown') }));
                 setTimeout(function(){
                     btn.classList.remove('dv-bolt--busy');
                     btn.disabled = false;
@@ -1062,13 +1058,30 @@
         });
     }
 
+    function showFail(toast, text){
+        if (!toast) return;
+        toast.className = 'dv-row-toast' + (text ? ' dv-row-toast--crit dv-row-toast--list dv-row-toast--show' : '');
+        toast.textContent = text;
+    }
+
+    var spinFails = {};
+
+    function spinToast(name){
+        var btn = document.querySelector('#dv-sections button.dv-bolt[data-dv-name="' + CSS.escape(name) + '"]');
+        return btn && btn.closest('.dv-row').querySelector('.dv-row-toast');
+    }
+
+    function holdSpinFail(name, text){
+        if (spinFails[name]) clearTimeout(spinFails[name].timer);
+        delete spinFails[name];
+        if (text) spinFails[name] = { text: text, timer: setTimeout(holdSpinFail, 3000, name, '') };
+        showFail(spinToast(name), text);
+    }
+
     var bulkText = '', bulkTimer = null;
 
     function showBulkText(){
-        var toast = document.querySelector('#dv-sections [data-dv-bulk-toast]');
-        if (!toast) return;
-        toast.className = 'dv-row-toast' + (bulkText ? ' dv-row-toast--crit dv-row-toast--list dv-row-toast--show' : '');
-        toast.textContent = bulkText;
+        showFail(document.querySelector('#dv-sections [data-dv-bulk-toast]'), bulkText);
     }
 
     function holdBulkText(text){

@@ -398,10 +398,11 @@ Both places follow the Unraid theme, light on White and Azure and dark on the
 rest.
 
 They follow the language too, the one set under Settings > Display Settings.
-The plugin comes in English, German, Greek, French, Italian and Spanish, and
-shows English for any other. The names of disks and pools, the units and the
-SMART terms are the same in all of them. This guide uses the English names of
-the settings.
+The plugin comes in English, Chinese (Simplified and Traditional), French,
+German, Greek, Italian, Portuguese (Brazil and Portugal), Russian, Spanish and
+Swedish, and shows English for any other. The names of disks and pools, the
+units and the SMART terms are the same in all of them. This guide uses the
+English names of the settings.
 
 **Font size** makes the disk rows of a page smaller or larger. Headings stay
 as they are.
